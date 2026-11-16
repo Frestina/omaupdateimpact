@@ -134,6 +134,6 @@ depend on finding each path.
       simulated, and the test fails without the fix.
 - [x] `v0.3.7` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
-- [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.7's SHA, and
+- [x] The owner confirmed the edit and the reply, 14152 targets 0.3.7's SHA, and
       the marketplace's checks ran on it.
 - [x] `tests/run` passes.
