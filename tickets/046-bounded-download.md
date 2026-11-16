@@ -132,7 +132,7 @@ depend on finding each path.
 - [x] A member whose size is below zero stops the run as a failed download,
       before the next header is read, tested with the old `tarfile` check
       simulated, and the test fails without the fix.
-- [ ] `v0.3.7` and its GitHub release exist on the commit at the top of `main`
+- [x] `v0.3.7` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
 - [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.7's SHA, and
       the marketplace's checks ran on it.
