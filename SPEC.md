@@ -186,6 +186,26 @@ so nothing was unpacked." `--json` gives a `failed` document with that reason an
 `unreachable: false`. `--ack` and `--unack` write nothing. A file system that fills
 up anyway is a failed download, and leaves no half release either.
 
+A release could also be served slowly, a few bytes at a time. Each read has a
+timeout, but it starts again with every read, so a response that trickles would
+never end. All that time the run holds the cache's lock, and the plugin starts no
+new check. So every request to GitHub has a deadline on the whole, from asking to
+the last byte, and a read that is waiting stops at it:
+
+- the archive: 10 minutes. On 2026-12-02 GitHub sent v4.5.0's in 95 s and
+  v4.5.0-rc3's in 126 s, at 1.4 MB/s for the slower. 10 minutes needs about
+  300 KB/s, so a slower link can't check, and says the release took too long.
+- each API request: 2 minutes, and at most 16 MiB read. The largest, the list of
+  releases, was 568 KiB on 2026-12-02.
+
+The archive's deadline is under the cache's 15-minute wait below, so a run waiting
+for the lock sees it freed, unless unpacking takes more than 5 minutes. Past it,
+the run stops as past a size limit, and says "The release took too long to
+download: it passed 10 minutes, so nothing was unpacked." The `failed` document
+has `unreachable: false`, as GitHub did answer. An API request past its deadline
+or size is a failed API request: choosing the release fails with exit 2, and notes
+leave one line and no file. The line says which limit it passed.
+
 After the archive, the release's notes come from `releases/tags/<tag>`, and are kept
 in its folder as `.omaupdateimpact-notes.md`, as GitHub sent them. They are written
 whole and then moved into place, so notes cut short never pass for the notes. A
@@ -622,7 +642,7 @@ Its evidence is the line in the notes.
 | --- | --- |
 | 0 | Every check ran and nothing needs attention, or there is no update |
 | 1 | Something needs attention, that you haven't reviewed |
-| 2 | No verdict: bad usage, a failed download, an unusable tree, a release too large or too slow to read, or a crash |
+| 2 | No verdict: bad usage, a failed download, an unusable tree, a release too large or too slow to download or read, or a crash |
 | 3 | Nothing needs attention, but at least one check couldn't run in full |
 
 An unexpected exception is exit 2 with one line of explanation. It never falls

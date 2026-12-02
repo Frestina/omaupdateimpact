@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from functools import partial
 from http.client import IncompleteRead
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -4329,8 +4330,10 @@ class SharedCache(ProgramCase):
         self.stderr = Noticed(self.second)
         self.enterContext(mock.patch.object(impact.urllib.request, "urlopen", self.answer))
         self.enterContext(mock.patch.object(impact, "installed_packages", self.packages))
-        # A signal handler can only be set from the main thread, so these runs have no reading budget.
+        # A signal handler can only be set from the main thread, so these runs have no reading budget
+        # and no deadlines.
         self.enterContext(mock.patch.object(impact, "reading_budget", lambda seconds: contextlib.nullcontext()))
+        self.enterContext(mock.patch.object(impact, "deadline", lambda seconds: contextlib.nullcontext()))
         self.enterContext(contextlib.redirect_stderr(self.stderr))
         self.pool = self.enterContext(ThreadPoolExecutor(2))
         # Before the pool shuts down, so a failed test doesn't leave a run waiting.
@@ -5074,6 +5077,243 @@ class DownloadLimits(ProgramCase):
         self.limits(members=1)
         self.assertEqual(self.get(self.archive(), "--unack", found)[0], 2)
         self.assertEqual(self.reviews(), before)
+
+
+class Slow(BaseHTTPRequestHandler):
+    """Answers from server.routes: (body, pause, first). It sends first bytes, then the rest one byte per pause.
+
+    A pause of None sends the rest at once. A pause longer than the test stops there, so the
+    client's read is blocked, until the test ends.
+    """
+
+    def do_GET(self):
+        body, pause, first = self.server.routes.get(self.path, (b"", None, 0))
+        self.send_response(200 if self.path in self.server.routes else 404)
+        self.end_headers()
+        try:
+            self.wfile.write(body[:first])
+            self.wfile.flush()
+            for at in range(first, len(body)):
+                if pause is not None and self.server.over.wait(pause):
+                    return
+                self.wfile.write(body[at:at + 1] if pause is not None else body[at:])
+                self.wfile.flush()
+                if pause is None:
+                    return
+        except OSError:
+            # The run stopped reading.
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+class Deadlines(ProgramCase):
+    """Every request to GitHub has a deadline, on a real socket here, so a blocked read is real. See 047."""
+
+    ARCHIVE = "/omacom/omarchy/archive/refs/tags/v1.2.3.tar.gz"
+    LATEST = "/api/repos/omacom/omarchy/releases/latest"
+    NOTES = "/api/repos/omacom/omarchy/releases/tags/v1.2.3"
+
+    def setUp(self):
+        super().setUp()
+        (self.base / "target/migrations/1.sh").write_text("omarchy-pkg-drop a\n")
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        server.routes, server.over = {}, threading.Event()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        # First, so no handler is still waiting when the server shuts down.
+        self.addCleanup(server.over.set)
+        self.routes = server.routes
+        here = f"http://127.0.0.1:{server.server_port}"
+        urlopen = impact.urllib.request.urlopen
+
+        def local(request, timeout):
+            request.full_url = (
+                request.full_url.replace("https://api.github.com", f"{here}/api").replace("https://github.com", here)
+            )
+            return urlopen(request, timeout=timeout)
+
+        self.enterContext(mock.patch.object(impact.urllib.request, "urlopen", local))
+        self.enterContext(mock.patch.dict(os.environ, no_proxy="*"))
+        self.enterContext(mock.patch.object(impact, "installed_packages", return_value={"a"}))
+        self.enterContext(mock.patch.object(impact, "ARCHIVE_DEADLINE", 1))
+        self.enterContext(mock.patch.object(impact, "ANSWER_DEADLINE", 1))
+        # Fails the test, instead of hanging it, if a deadline never comes. A deadline sets it again after.
+        previous = signal.signal(signal.SIGALRM, self.hung)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        signal.setitimer(signal.ITIMER_REAL, 30)
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+
+    def hung(self, *_):
+        raise Deadline("no deadline stopped the run")
+
+    def serve(self, path, body, pause=None, first=0):
+        self.routes[path] = (body, pause, first)
+
+    def timed(self, *args):
+        began = time.monotonic()
+        result = self.run_main(*args)
+        return result, time.monotonic() - began
+
+    def assert_too_long(self, result):
+        code, out, err = result
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err, "The release took too long to download: it passed 1 second, so nothing was unpacked.\n")
+        # No folder for the tag, and no scratch.
+        self.assertEqual(list(self.cache.glob("*/*")), [])
+
+    def finding(self):
+        """The id of the release's finding. The release is then taken out of the cache, so the next run downloads it."""
+        self.serve(self.ARCHIVE, self.archive())
+        code, out, _ = self.run_main("v1.2.3", "--json")
+        self.assertEqual(code, 1)
+        shutil.rmtree(self.cache / "omaupdateimpact/v1.2.3")
+        return json.loads(out)["findings"][0]["id"]
+
+    def reviews(self):
+        path = self.home / ".config/omaupdateimpact/reviewed"
+        return path.read_bytes() if path.exists() else None
+
+    def test_an_archive_that_trickles_stops_at_the_deadline(self):
+        # A byte every 0.05 s never trips the socket's 120 s, and would take minutes.
+        self.serve(self.ARCHIVE, self.archive(), pause=0.05)
+        result, took = self.timed("v1.2.3")
+        self.assert_too_long(result)
+        self.assertLess(took, 5)
+
+    def test_an_archive_that_stops_sending_stops_at_the_deadline(self):
+        # The read is blocked in the socket, which waits 120 s.
+        self.serve(self.ARCHIVE, self.archive(), pause=600, first=100)
+        result, took = self.timed("v1.2.3")
+        self.assert_too_long(result)
+        self.assertLess(took, 5)
+
+    def test_an_archive_within_the_deadline_is_read(self):
+        self.enterContext(mock.patch.object(impact, "ARCHIVE_DEADLINE", 10))
+        data = self.archive()
+        # Four pauses, the archive's last bytes one at a time.
+        self.serve(self.ARCHIVE, data, pause=0.1, first=len(data) - 4)
+        code, out, err = self.run_main("v1.2.3")
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("Needs attention", out)
+        self.assertTrue((self.cache / "omaupdateimpact/v1.2.3/bin").is_dir())
+
+    def test_its_document_is_failed_with_the_reason_and_not_unreachable(self):
+        self.serve(self.ARCHIVE, self.archive(), pause=600, first=100)
+        code, out, err = self.run_main("v1.2.3", "--json")
+        self.assertEqual(code, 2)
+        reason = "The release took too long to download: it passed 1 second, so nothing was unpacked."
+        self.assertEqual(json.loads(out), impact.failure(reason))
+        self.assertEqual(err, reason + "\n")
+
+    def test_a_release_past_the_deadline_prunes_nothing(self):
+        for tag in ("v1.0.0", "v1.1.0"):
+            self.serve(f"/omacom/omarchy/archive/refs/tags/{tag}.tar.gz", self.archive())
+            self.assertEqual(self.run_main(tag)[0], 1)
+        self.serve(self.ARCHIVE, self.archive(), pause=600, first=100)
+        code, _, err = self.run_main("v1.2.3")
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("The release took too long to download"), err)
+        self.assertEqual(sorted(path.name for path in (self.cache / "omaupdateimpact").iterdir()), ["v1.0.0", "v1.1.0"])
+
+    def test_ack_past_the_deadline_writes_nothing(self):
+        found = self.finding()
+        self.serve(self.ARCHIVE, self.archive(), pause=600, first=100)
+        self.assert_too_long(self.run_main("v1.2.3", "--ack", found))
+        self.assertIsNone(self.reviews())
+        self.assertFalse((self.home / ".config/omaupdateimpact").exists())
+
+    def test_unack_past_the_deadline_writes_nothing(self):
+        found = self.finding()
+        self.serve(self.ARCHIVE, self.archive())
+        self.assertEqual(self.run_main("v1.2.3", "--ack", found)[0], 0)
+        shutil.rmtree(self.cache / "omaupdateimpact/v1.2.3")
+        before = self.reviews()
+        self.assertIn(found.encode(), before)
+        self.serve(self.ARCHIVE, self.archive(), pause=600, first=100)
+        self.assert_too_long(self.run_main("v1.2.3", "--unack", found))
+        self.assertEqual(self.reviews(), before)
+
+    def latest(self):
+        return json.dumps({"tag_name": "v1.2.3"}).encode()
+
+    def test_an_answer_past_its_deadline_fails_choosing_the_release(self):
+        self.serve(self.LATEST, self.latest(), pause=600, first=2)
+        (code, out, err), took = self.timed("--channel", "stable")
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err, "Couldn't download the release: GitHub's answer to releases/latest took more than 1 second\n")
+        self.assertLess(took, 5)
+
+    def test_an_answer_that_trickles_stops_at_its_deadline(self):
+        self.serve(self.LATEST, self.latest(), pause=0.2)
+        (code, _, err), took = self.timed("--channel", "stable")
+        self.assertEqual(code, 2)
+        self.assertIn("took more than 1 second", err)
+        self.assertLess(took, 5)
+
+    def test_an_answer_within_its_deadline_is_read(self):
+        self.serve(self.LATEST, self.latest(), pause=0.1, first=len(self.latest()) - 4)
+        self.serve(self.ARCHIVE, self.archive())
+        code, _, err = self.run_main("--channel", "stable")
+        self.assertEqual((code, err), (1, ""))
+
+    def test_notes_past_their_deadline_leave_one_line_and_no_file(self):
+        self.serve(self.ARCHIVE, self.archive())
+        self.serve(self.NOTES, json.dumps({"body": "notes"}).encode(), pause=600, first=2)
+        (code, out, err), took = self.timed("v1.2.3")
+        self.assertEqual(code, 1)
+        self.assertIn("Needs attention", out)
+        self.assertEqual(
+            err, "Couldn't fetch the release notes, so no finding says why: GitHub's answer to releases/tags/v1.2.3 took more than 1 second\n",
+        )
+        self.assertFalse((self.cache / "omaupdateimpact/v1.2.3" / impact.NOTES).exists())
+        self.assertLess(took, 5)
+
+    def test_an_answer_at_its_size_is_read(self):
+        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(self.latest())))
+        self.serve(self.LATEST, self.latest())
+        self.serve(self.ARCHIVE, self.archive())
+        self.assertEqual(self.run_main("--channel", "stable")[:1], (1,))
+
+    def test_an_answer_past_its_size_fails_choosing_the_release(self):
+        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(self.latest()) - 1))
+        self.serve(self.LATEST, self.latest())
+        code, out, err = self.run_main("--channel", "stable", "--json")
+        self.assertEqual(code, 2)
+        many = impact.size(len(self.latest()) - 1)
+        reason = f"Couldn't download the release: GitHub's answer to releases/latest passed {many}"
+        self.assertEqual(json.loads(out), impact.failure(reason))
+        self.assertEqual(err, reason + "\n")
+
+    def test_notes_past_their_size_leave_one_line_and_no_file(self):
+        notes = json.dumps({"body": "notes"}).encode()
+        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(notes) - 1))
+        self.serve(self.ARCHIVE, self.archive())
+        self.serve(self.NOTES, notes)
+        code, _, err = self.run_main("v1.2.3")
+        self.assertEqual(code, 1)
+        self.assertIn(f"GitHub's answer to releases/tags/v1.2.3 passed {impact.size(len(notes) - 1)}", err)
+        self.assertFalse((self.cache / "omaupdateimpact/v1.2.3" / impact.NOTES).exists())
+
+    def test_an_alarm_set_before_a_deadline_is_set_again_after(self):
+        signal.setitimer(signal.ITIMER_REAL, 20)
+        with impact.deadline(5):
+            self.assertLessEqual(signal.getitimer(signal.ITIMER_REAL)[0], 5)
+        self.assertGreater(signal.getitimer(signal.ITIMER_REAL)[0], 19)
+
+
+def too_long_run():
+    """The --json document and exit code of a run past the archive's deadline, for the plugin's tests."""
+    case = Deadlines()
+    case.setUp()
+    try:
+        case.serve(case.ARCHIVE, case.archive(), pause=600, first=100)
+        code, out, _ = case.run_main("v1.2.3", "--json")
+        return out, code
+    finally:
+        case.doCleanups()
 
 
 def too_large_run():

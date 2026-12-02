@@ -240,7 +240,7 @@ none.
 | --- | --- |
 | 0 | Every check ran and nothing needs attention, or there is no update |
 | 1 | Something needs attention, that you haven't reviewed |
-| 2 | No verdict: bad usage, a failed download, an unusable tree, a release too large or too slow to read, or a crash |
+| 2 | No verdict: bad usage, a failed download, an unusable tree, a release too large or too slow to download or read, or a crash |
 | 3 | Nothing needs attention, but at least one check couldn't run |
 
 Exit 3 names the checks that didn't run, and those that ran in part. A failure

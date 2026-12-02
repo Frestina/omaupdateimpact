@@ -32,6 +32,11 @@ whole class, so the next review doesn't find the API half.
 
 - **The archive:** the whole download, from the request to the last byte, takes
   at most 10 minutes. At GitHub's usual speed, v4.5.0's 172 MiB takes seconds.
+- Found while working: GitHub is not always that fast. On 2026-12-02 it sent
+  v4.5.0's archive in 95 s and v4.5.0-rc3's in 126 s, at 1.4 MB/s for the
+  slower, and v4.5.0's in 3 s once. 10 minutes needs about 300 KB/s, so a link
+  under about 2.4 Mbit/s can't check. The owner chose to keep 10 minutes, under
+  the cache's 15-minute wait. The spec gives the measured times instead.
 - **Each API request** (the release list, the latest release, a release's notes)
   takes at most 2 minutes from the request to the last byte. Each reads at most
   16 MiB. The largest today, `releases?per_page=100`, is 568 KiB, measured on
@@ -90,21 +95,21 @@ whole class, so the next review doesn't find the API half.
 
 ## Done when
 
-- [ ] A download that trickles past the archive's deadline stops at it, while a
+- [x] A download that trickles past the archive's deadline stops at it, while a
       read is blocked, with exit 2 and a `failed` document that names the limit.
-- [ ] No folder for the tag is left after it, the scratch folder is gone, and
+- [x] No folder for the tag is left after it, the scratch folder is gone, and
       nothing is pruned.
-- [ ] `--ack` and `--unack` past the deadline write nothing.
-- [ ] An API request past its deadline or its size stops at it. Choosing the
+- [x] `--ack` and `--unack` past the deadline write nothing.
+- [x] An API request past its deadline or its size stops at it. Choosing the
       release then fails with exit 2, and the notes leave one line and no file.
-- [ ] Each test past a limit fails without the fix, and the ones at a limit pass.
-- [ ] The plugin shows such a document as "Couldn't check" with the reason.
-- [ ] The spec gives both deadlines, the API cap with the size it was measured
+- [x] Each test past a limit fails without the fix, and the ones at a limit pass.
+- [x] The plugin shows such a document as "Couldn't check" with the reason.
+- [x] The spec gives both deadlines, the API cap with the size it was measured
       against, and why the archive's deadline is under the cache's wait.
-- [ ] Real runs on v4.5.0 and v4.5.0-rc3, downloaded fresh, give the same
+- [x] Real runs on v4.5.0 and v4.5.0-rc3, downloaded fresh, give the same
       report as 0.3.7.
 - [ ] `v0.3.8` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
 - [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.8's SHA, and
       the marketplace's checks ran on it.
-- [ ] `tests/run` passes.
+- [x] `tests/run` passes.

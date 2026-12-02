@@ -144,8 +144,9 @@ Paths already ruled out are not here; they are under
 - **A plugin's own `.qmllint.ini`.** `qmllint` runs in the plugin's folder and reads
   it, so a plugin can turn warnings off. That's the same in both runs, so it only
   hides warnings. `--ignore-settings` would stop it. Waits for a real report.
-- **A release too large is downloaded again.** Past a download limit (046) nothing
-  is kept, so the plugin's next check downloads up to 1 GiB again, every 6 hours by
+- **A release too large or too slow is downloaded again.** Past a download limit
+  (046) or the archive's deadline (047) nothing is kept, so the plugin's next check
+  downloads up to 1 GiB, or for up to 10 minutes, again, every 6 hours by
   default. Only a crafted Omarchy release gets there. Remembering the failure in
   the cache would stop it. Waits for a real report.
 - **Scratch left by a killed run.** A run killed mid-download leaves its `tmp*`
@@ -213,12 +214,12 @@ Paths already ruled out are not here; they are under
 - **`TERM=dumb`.** Colour goes to any terminal, so a dumb one gets the codes.
   `NO_COLOR` covers it. Waits for a real report.
 - **A check that never ends.** The service starts no new check while one runs, and
-  sets no deadline on it. The command has timeouts on its requests, so a hang is
-  unlikely, but one would leave the bar on its last state until the shell restarts.
-  Stopping it mid-download leaves scratch in the cache (see above). 045 caps
-  reading a release at 2 minutes of CPU, so what is left is waiting: a download
-  that keeps trickling, or the lock's 15 minutes. A deadline in the service on the
-  whole run would cap those. Waits for a real report.
+  sets no deadline on it. 045 caps reading a release at 2 minutes of CPU, and 047
+  gives every request to GitHub a deadline, so what is left is the lock's 15
+  minutes, and the time unpacking takes. A run that hung anyway would leave the bar
+  on its last state until the shell restarts, and stopping it mid-download leaves
+  scratch in the cache (see above). A deadline in the service on the whole run
+  would cap those. Waits for a real report.
 - **The plugin's timer doesn't count sleep.** Qt's timers run on a clock that stops
   while the machine sleeps, so a laptop that sleeps most of the day checks less often
   than every 6 hours. A login or an update restarts the shell, which checks again.
