@@ -118,6 +118,6 @@ whole class, so the next review doesn't find the API half.
       report as 0.3.7.
 - [x] `v0.3.9` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
-- [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.9's SHA, and
+- [x] The owner confirmed the edit and the reply, 14152 targets 0.3.9's SHA, and
       the marketplace's checks ran on it.
 - [x] `tests/run` passes.
