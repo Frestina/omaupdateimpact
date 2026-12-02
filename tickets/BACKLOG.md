@@ -224,6 +224,14 @@ Paths already ruled out are not here; they are under
   while the machine sleeps, so a laptop that sleeps most of the day checks less often
   than every 6 hours. A login or an update restarts the shell, which checks again.
   Comparing the wall clock on a short timer would fix it. Waits for a real report.
+- **The marketplace's `qt612-unqualified-color`.** 14152's checks on 0.3.9, on
+  2026-12-02, add an informational, non-blocking line: "Omarchy QML compatibility:
+  static check reported `qt612-unqualified-color`". None of the six earlier runs had
+  it, and `plugin/*.qml` hasn't changed since 0.3.7, so the check is new. The only
+  bare `color` found so far is `Behavior on color` in `plugin/Widget.qml`, not yet
+  confirmed as the line it means. The marketplace's checker at
+  plugins.omarchy.org names the line. Any fix moves `main` past the SHA in review,
+  so it waits until 14152 is verified, then becomes a ticket.
 - **The plugin reads all of stdout.** The command is the plugin's own, so its output
   is trusted and isn't cut while it is read, only the stderr line it shows. Marketplace
   reviewers ask for limits while receiving. Revisit in 023 if review asks.
