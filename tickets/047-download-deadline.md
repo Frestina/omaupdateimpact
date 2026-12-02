@@ -116,7 +116,7 @@ whole class, so the next review doesn't find the API half.
       against, and why the archive's deadline is under the cache's wait.
 - [x] Real runs on v4.5.0 and v4.5.0-rc3, downloaded fresh, give the same
       report as 0.3.7.
-- [ ] `v0.3.9` and its GitHub release exist on the commit at the top of `main`
+- [x] `v0.3.9` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
 - [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.9's SHA, and
       the marketplace's checks ran on it.
