@@ -75,6 +75,14 @@ whole class, so the next review doesn't find the API half.
   release, CI watched. The tag is the commit at the top of `main` on GitHub, and
   stays there. Commits after the tag stay local until 14152 is verified. The
   hold note and 039's boxes name 0.3.8.
+- Found while releasing: CI on `v0.3.8` failed on Arch, which had just moved to
+  Qt 6.12.1. That qmllint doesn't import a module whose `qmldir` entry has no
+  version, and the test fixture's `singleton Theme Theme.qml` had none. Omarchy's
+  shell gives every entry a version, and imports fine under 6.12.1. With the
+  version added, 6.12.0 prints the same as the kept output, and the suite passes
+  on both. `v0.3.8` was already public, so the owner chose to release 0.3.9 with
+  the fix and leave 0.3.8 as it is. 14152 then targets 0.3.9, and the boxes below
+  name it.
 - The update request: edit 14152's "Target commit" to 0.3.8's full SHA, which
   reruns the marketplace's checks, and reply once. The reply names the finding,
   the two deadlines, the API size cap, what happens past each, and the tests that

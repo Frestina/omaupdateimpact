@@ -1,2 +1,2 @@
 module qs.Palette
-singleton Theme Theme.qml
+singleton Theme 1.0 Theme.qml
