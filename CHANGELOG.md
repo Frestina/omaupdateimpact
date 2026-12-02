@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.8 (2026-12-02)
+
+- Every request to GitHub now has a deadline on the whole, from asking to the
+  last byte. Each read already had a timeout, but it started again with every
+  read, so a release served a few bytes at a time could hold the cache, and the
+  plugin's check, without end. The archive's download takes at most 10 minutes.
+  Past that, nothing is kept in the cache, and the run stops with exit 2 and says
+  the release took too long to download. `--json` gives a `failed` document with
+  that reason, and the plugin shows it as "Couldn't check". `--ack` and `--unack`
+  write nothing. On 2026-12-02 GitHub sent v4.5.0's archive in 95 seconds and
+  v4.5.0-rc3's in 126. A link slower than about 300 KB/s can't check.
+- Each request to GitHub's API takes at most 2 minutes and reads at most 16 MiB.
+  Past either, it fails as any failed request there does: choosing the release
+  stops with exit 2, and release notes that can't be fetched leave one line and
+  no reasons. The largest answer, the list of releases, is 568 KiB.
+
 ## 0.3.7 (2026-11-16)
 
 - A release's download and unpacking are now bounded. A crafted release could
