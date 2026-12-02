@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.9 (2026-12-02)
+
+- The command and the plugin are the same as in 0.3.8. One test fixture's
+  `qmldir` now gives its singleton a version, as Omarchy's shell does: qmllint
+  6.12.1 doesn't import a module whose entry has none, so the tests failed on
+  Arch. Omarchy's own shell was never affected.
+
 ## 0.3.8 (2026-12-02)
 
 - Every request to GitHub now has a deadline on the whole, from asking to the

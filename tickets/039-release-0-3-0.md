@@ -98,6 +98,10 @@ and get the marketplace to verify it.
   deadlines on every request to GitHub in 047 and release 0.3.8, which 14152 then
   targets. The boxes below then name 0.3.8.
 
+- CI on 0.3.8 failed on Arch, on a test fixture Qt 6.12.1 no longer imports.
+  0.3.8 was already public, so the owner chose to release 0.3.9 with the fix,
+  which 14152 then targets. The boxes below then name 0.3.9.
+
 ## Not in this ticket
 
 - Any change to the command or the plugin. Something found here goes to the
@@ -105,17 +109,17 @@ and get the marketplace to verify it.
 
 ## Done when
 
-- [x] `--version` and `manifest.json` say 0.3.8, and the changelog dates 0.3.0
-      through 0.3.8.
+- [x] `--version` and `manifest.json` say 0.3.9, and the changelog dates 0.3.0
+      through 0.3.9.
 - [x] `preview.png` shows the new panel buttons, its first finding open and the
       rest closed, and no real data.
 - [x] The scan of the committed tree has no `FINDING`-level result, and no
       `remote-git-execution-unpinned`, which 0.2.0's tree did produce.
-- [x] The README's clone names `v0.3.8`.
-- [ ] `v0.3.0` to `v0.3.8` and their GitHub releases exist, `v0.3.8` on the commit
+- [x] The README's clone names `v0.3.9`.
+- [ ] `v0.3.0` to `v0.3.9` and their GitHub releases exist, `v0.3.9` on the commit
       pushed to `main`.
 - [ ] CI passed on that push.
 - [ ] The owner confirmed the update request, and the marketplace verified the new
       SHA.
-- [ ] `omarchy plugin add` on a clean machine installs `v0.3.8`'s `main`.
+- [ ] `omarchy plugin add` on a clean machine installs `v0.3.9`'s `main`.
 - [x] `tests/run` passes.
