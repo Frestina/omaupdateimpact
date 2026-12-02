@@ -92,6 +92,12 @@ and get the marketplace to verify it.
   046 and release 0.3.7, which 14152 then targets. The boxes below then name
   0.3.7.
 
+- The maintainer's review of 0.3.7, on 2026-12-02, accepted the bounds and found
+  a sixth: the download had a timeout on each read but no deadline on the whole,
+  so a response that trickles holds the cache's lock without end. The owner chose
+  deadlines on every request to GitHub in 047 and release 0.3.8, which 14152 then
+  targets. The boxes below then name 0.3.8.
+
 ## Not in this ticket
 
 - Any change to the command or the plugin. Something found here goes to the
