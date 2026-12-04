@@ -2,7 +2,7 @@
 id: "039"
 title: Release 0.3.0 and update the listing
 milestone: M4 Plugin
-depends_on: ["023", "038", "040", "041", "042", "043", "044", "045", "046"]
+depends_on: ["023", "038", "040", "041", "042", "043", "044", "045", "046", "047", "048"]
 ---
 
 # 039 Release 0.3.0 and update the listing
@@ -101,6 +101,13 @@ and get the marketplace to verify it.
 - CI on 0.3.8 failed on Arch, on a test fixture Qt 6.12.1 no longer imports.
   0.3.8 was already public, so the owner chose to release 0.3.9 with the fix,
   which 14152 then targets. The boxes below then name 0.3.9.
+
+- The maintainer's review of 0.3.9, on 2026-12-03, accepted the deadlines and
+  found a seventh, a Medium: "Ask agent" hands text from the release to an agent
+  Omarchy starts with its approvals off, and nothing enforces read-only. The owner
+  chose to start no agent, and have the panel copy the prompt instead, in 048, with
+  the marketplace's `qt612-unqualified-color` in the same release. 0.3.10 is the
+  release 14152 then targets, and the boxes below then name it.
 
 ## Not in this ticket
 

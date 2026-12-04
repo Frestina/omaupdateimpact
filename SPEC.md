@@ -47,11 +47,12 @@ answers one question: what will this update do to my machine?
    it doesn't run it.
 3. **Changes outside its own cache**, unless the user asked for it: an optional
    install step, such as the menu entry, `--ack` and `--unack`, which record a
-   reviewed finding and take it back, or a setting chosen in the plugin's panel.
+   reviewed finding and take it back, a setting chosen in the plugin's panel, or
+   the clipboard, when the user clicks "Copy for agent".
 4. **Anything leaving the machine.** It only makes GET requests to GitHub, with no
-   telemetry. Findings stay local. The panel's "Ask agent" hands a finding to the
-   user's own coding agent when they click it, and what that agent sends to its
-   model is the agent's.
+   telemetry. Findings stay local. The panel's "Copy for agent" puts a finding on
+   the clipboard when the user clicks it, and starts nothing. What happens when
+   they paste it into an agent is theirs and the agent's.
 5. **A finding without evidence.** Each one can name the line or file behind it.
 
 ## Product shape
@@ -1023,8 +1024,8 @@ run. "Check again" shows "Checking v4.5.0-rc3…" in place of the last report un
 its result comes, as "Check it" does. The timer and "Check again" on the user's own
 result check the user's own release only. On a chosen report, "Mark reviewed" runs
 `--ack` with its tag, so the review counts for that release only, and its document
-replaces the chosen report. "Ask agent" hands over the chosen report, and its prompt
-names the tag in the command to run. "Open report" opens that tag in the terminal. A
+replaces the chosen report. "Copy for agent" copies the chosen report, and its
+prompt names the tag in the command to run. "Open report" opens that tag in the terminal. A
 chosen check that fails shows "couldn't check" for that release in the panel, and
 leaves the bar alone. So does a document on a release other than the tag, as the
 plugin can't tell which part is wrong.
@@ -1052,15 +1053,29 @@ wrote nothing. Output that can't be read is "couldn't check", as for a check, si
 whether it wrote is unknown. The panel names the reviewed file under Reviewed. It
 finds it as the command does, in `XDG_CONFIG_HOME` unless that is empty.
 
-Each finding, in every section, has "Ask agent", and the header has one for the
-whole report, when there is one: a clear, attention or incomplete result. They run
-Omarchy's `omarchy-agent-prompt` with one prompt, and show only when it is on
-`PATH`. The service looks it up once, when it loads, with `command -v` in a login
-shell. The widget starts it with the shell's `Util.execArgv`, the way Omarchy's own
-agents panel does, so the prompt is one argument that no shell reads.
-`omarchy-agent` starts every agent with its approval prompts off, such as `claude
---permission-mode auto`, so the prompt is all that holds it back, and a finding's
-text partly comes from the release. The prompt says, in this order: change nothing
+Each finding, in every section, has "Copy for agent", and the header has one for
+the whole report, when there is one: a clear, attention or incomplete result. A
+click puts one prompt on the clipboard, for the user to paste into an agent session
+they open themselves. The plugin starts no agent.
+
+It doesn't use Omarchy's `omarchy-agent-prompt`. In v4.5.0 that starts every agent
+with its approval prompts off, such as `claude --permission-mode auto` or
+`codex --approve-for-me`, and a caller can't ask for read-only. Then only the
+prompt's words would hold the agent back, and a finding's text partly comes from
+the release. The marketplace's review of 0.3.9 on 14152 asked for read-only access
+or explicit approval for anything the agent changes. Pasting is that approval: the
+agent runs with the approvals the user gave that session. Omarchy's own launcher
+puts the prompt on the clipboard the same way for agents that take no first prompt.
+
+The widget runs `wl-copy -- <prompt>` as its own process, with the prompt as one
+argument that no shell reads, as Omarchy's notifications panel copies. The panel
+stays open. On exit 0 the button reads "Copied" until the panel closes or shows
+another report. When `wl-copy` can't start or exits non-zero, a line under the
+button says "Couldn't copy" and why: the last line of stderr, or that `wl-copy`
+isn't installed. Omarchy installs `wl-clipboard`, so the button always shows and
+nothing is looked up first.
+
+The prompt says, in this order: change nothing
 on this machine unless the user asks, and then only what they asked, and explain
 first; what this tool is, and that it only reads; when a finding is about something
 the release removes, replaces or renames, such as a package, a command or a
@@ -1082,15 +1097,15 @@ Nothing else in the panel changes anything.
 
 - It runs only the bundled command with `--json`, with `--ack` or `--unack` when a
   finding is marked reviewed or taken back, and with a tag for a newer release chosen
-  in the panel, the terminal launcher for "Open report", and `omarchy-agent-prompt`
-  for "Ask agent". It reads stdout as the document. It looks for
-  `omarchy-agent-prompt` with `command -v`, and runs nothing else.
+  in the panel, the terminal launcher for "Open report", and `wl-copy` for "Copy
+  for agent". It reads stdout as the document, and runs nothing else.
 - The launcher joins its arguments and runs them in a second `bash -c`, so the
   command and the tag are quoted for that shell, and the whole of it again for the
   bar's own. A path with a space or a quote reaches the command intact.
 - It asks nothing over the network. The command makes its GET requests to GitHub,
   as from a terminal.
-- It writes only its own setting, through the shell, when the user picks one. The
+- It writes only its own setting, through the shell, when the user picks one, and
+  the clipboard on "Copy for agent". The
   command writes its cache, as from a terminal, and the reviewed file on "Mark
   reviewed" and "Undo".
 - `omarchy plugin remove` deletes the plugin's folder. The cache and the reviewed
@@ -1126,7 +1141,7 @@ Nothing else in the panel changes anything.
   reserves below its top edge, as from 4.5.0 the bar's layer reaches the bottom of
   the screen.
 - The preview's panel opens with its first finding open, so its fix, "Mark
-  reviewed" and "Ask agent" show, and the rest closed. No click can be sent to the
+  reviewed" and "Copy for agent" show, and the rest closed. No click can be sent to the
   demo shell, so `demo/run` edits its own copy of `Widget.qml` to open that finding
   when the panel opens. The plugin is unchanged, and `demo/video` doesn't do it.
 - `demo/video` records the announcement video, a square MP4 of about 28 seconds,
@@ -1191,6 +1206,11 @@ So this tool can't gate an update, and users have to run it themselves.
 - **Applying fixes.** Being read-only is why people can trust it. It prints the
   exact line instead.
 - **A safety score.** It would imply precision that static reading can't give.
+- **Starting the user's agent from the panel.** Omarchy's launcher turns every
+  agent's approvals off, and gives no read-only choice. Starting agents with our
+  own read-only flags would mean a table of flags for two dozen agents, which
+  change, in a plugin that holds no rules, and some agents have no read-only mode.
+  The panel copies the prompt instead.
 
 ## Open questions
 
