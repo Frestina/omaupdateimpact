@@ -19,7 +19,7 @@ later are in [BACKLOG.md](BACKLOG.md).
   `main` as it is, so a push reaches users before the marketplace verifies it, and
   moves `main` off the SHA in review. 039's update request
   ([issue 14152](https://github.com/omacom/omarchy-plugin-marketplace/issues/14152))
-  asks for the commit tagged `v0.3.9`, `bf96326e4564bfb5baa46b0d750236787fac5277`,
+  asks for the commit tagged `v0.3.10`, `1f0fee82a7d39f71390540b84920d053738b8c88`,
   which the issue names in full. Commits wait
   on `main` here until it is verified. A release's tag is the top of `main` on
   GitHub, and the request's "Target commit" names it: the form asks for the

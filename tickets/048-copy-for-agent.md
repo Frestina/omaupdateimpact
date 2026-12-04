@@ -105,7 +105,7 @@ fix moves `main` past the commit in review.
 - [x] `preview.png` shows "Copy for agent".
 - [x] A copy in a real shell puts the prompt on the clipboard, checked with
       `wl-paste` against the prompt the tests build.
-- [ ] `v0.3.10` and its GitHub release exist on the commit at the top of `main`
+- [x] `v0.3.10` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
 - [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.10's SHA, and
       the marketplace's checks ran on it.
