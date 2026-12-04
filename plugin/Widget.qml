@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "State.js" as State
 
@@ -14,9 +16,10 @@ import "State.js" as State
 // own channel. Each finding starts closed, and a click anywhere on its title row opens
 // it. Worth knowing lists its notes by group, each group closed. "Mark reviewed" has
 // the service run the command with --ack at once, and "Undo" under Reviewed with
-// --unack, as each undoes the other. "Ask agent" hands a finding, or the whole report,
-// to the user's own coding agent. The only other thing it changes is its own setting,
-// how often it checks, when one is chosen.
+// --unack, as each undoes the other. "Copy for agent" puts a prompt about a finding,
+// or the whole report, on the clipboard, for the user to paste into an agent session
+// they open. It starts no agent. The only other things it changes are the clipboard,
+// then, and its own setting, how often it checks, when one is chosen.
 Panel {
   id: root
   moduleName: "io.github.frestina.omaupdateimpact"
@@ -46,9 +49,10 @@ Panel {
   // Theme roles: text, muted text and the warning colour. Muted text is the text
   // colour faded, as the shell fades its own quiet widgets: the theme's muted
   // colour is too dark to read on some popups, such as nord's and matte-black's.
-  readonly property color foreground: root.host ? root.host.foreground : Color.foreground
+  // Commons.Color, never a bare Color: Qt 6.12's QtQuick has a Color type of its own.
+  readonly property color foreground: root.host ? root.host.foreground : Commons.Color.foreground
   readonly property color muted: Util.alpha(root.foreground, 0.6)
-  readonly property color warning: root.host ? root.host.urgent : Color.urgent
+  readonly property color warning: root.host ? root.host.urgent : Commons.Color.urgent
   readonly property string fontFamily: root.host ? root.host.fontFamily : root.fonts.family
   readonly property bool vertical: root.host ? root.host.vertical === true : false
 
@@ -60,8 +64,13 @@ Panel {
   // The findings opened by a click on their title. Each starts closed, in every
   // section, and they close again with the panel or another report.
   property var openFindings: ({})
-  // "Ask agent" shows only when omarchy-agent-prompt is on PATH.
-  readonly property bool agentReady: !!root.service && root.service.agentReady === true
+  // "Copy for agent": the last copy's result, which shows as "Copied" on its button or
+  // a line under it, until the panel closes or shows another report. See State.afterCopy.
+  property var copy: null
+  // The button whose copy is running, and what its run has said so far.
+  property string copying: ""
+  property bool copyStarted: false
+  property int copyExitCode: -1
   readonly property string ackProblem: root.shown && typeof root.shown.ackProblem === "string"
     ? root.shown.ackProblem : ""
   readonly property string undoProblem: root.shown && typeof root.shown.undoProblem === "string"
@@ -134,14 +143,43 @@ Panel {
     if (root.service && typeof root.service.unack === "function") root.service.unack(id)
   }
 
-  // One finding, or the whole report when finding is null, to the user's own agent.
-  // The prompt is one argument, so no shell reads its text. See State.agentPrompt.
-  // The prompt is made before the panel closes, as closing goes back to the user's own.
-  function askAgent(finding) {
-    if (!root.agentReady) return
-    var argv = State.agentCommand(State.agentPrompt(root.view, finding, root.service.command, root.chosen))
-    root.close()
-    Util.execArgv(argv)
+  // One finding, or the whole report when finding is null, onto the clipboard, for the
+  // user to paste into an agent session they open, with the approvals they gave it. It
+  // starts no agent. wl-copy runs as this widget's own process, as Omarchy's
+  // notifications panel copies, with the prompt one argument that no shell reads. See
+  // State.agentPrompt. The panel stays open. A copy still running takes no second one.
+  function copyForAgent(finding) {
+    if (!root.service || copier.running) return
+    root.copy = null
+    root.copying = State.copyKey(finding)
+    root.copyStarted = false
+    root.copyExitCode = -1
+    copier.command = State.copyCommand(State.agentPrompt(root.view, finding, root.service.command, root.chosen))
+    copier.running = true
+  }
+
+  // A copy that ends after the panel closed, or showed another report, shows nothing.
+  function copyDone() {
+    if (root.copying === "") return
+    root.copy = State.afterCopy(root.copying, {
+      started: root.copyStarted,
+      exitCode: root.copyExitCode,
+      stderr: copyErr.text
+    })
+    root.copying = ""
+  }
+
+  function forgetCopy() {
+    root.copy = null
+    root.copying = ""
+  }
+
+  function copied(finding) {
+    return !!root.copy && root.copy.copied && root.copy.key === State.copyKey(finding)
+  }
+
+  function copyProblem(finding) {
+    return !!root.copy && !root.copy.copied && root.copy.key === State.copyKey(finding) ? root.copy.problem : ""
   }
 
   // Saves the choice on the widget's own entry in shell.json, as the clock panel saves
@@ -175,19 +213,31 @@ Panel {
 
   function iconColour(role) {
     if (role === "warning") return root.warning
-    var text = root.host ? root.host.barForeground : Color.foreground
+    var text = root.host ? root.host.barForeground : Commons.Color.foreground
     return role === "text" ? text : Util.alpha(text, 0.45)
   }
 
   onOpenedChanged: if (!opened) {
     notesOpen = false
     openFindings = {}
+    forgetCopy()
     goBack()
   }
-  // Another report: its findings start closed too.
+  // Another report: its findings start closed too, and nothing on it was copied.
   onChosenChanged: {
     notesOpen = false
     openFindings = {}
+    forgetCopy()
+  }
+
+  // wl-copy forks a child that holds the clipboard, and stderr, until something else
+  // is copied. The process ends as soon as wl-copy itself exits, all the same.
+  Process {
+    id: copier
+    onStarted: root.copyStarted = true
+    onExited: function(exitCode) { root.copyExitCode = exitCode }
+    onRunningChanged: if (!running) root.copyDone()
+    stderr: StdioCollector { id: copyErr; waitForEnd: true }
   }
 
   implicitWidth: button.implicitWidth
@@ -269,7 +319,7 @@ Panel {
     Rectangle {
       anchors.fill: parent
       radius: Style.cornerRadius
-      color: rowMouse.containsMouse ? Style.hoverFillFor(root.foreground, Color.accent) : "transparent"
+      color: rowMouse.containsMouse ? Style.hoverFillFor(root.foreground, Commons.Color.accent) : "transparent"
       Behavior on color { ColorAnimation { duration: 120 } }
     }
 
@@ -353,18 +403,28 @@ Panel {
     }
   }
 
-  // "Ask agent" for one finding, or for the whole report when finding is null.
-  component AgentButton: Button {
-    id: agentButton
+  // "Copy for agent" for one finding, or for the whole report when finding is null.
+  component CopyButton: Button {
+    id: copyButton
     property var about: null
-    visible: root.agentReady
-    iconText: "󰚩"
-    text: "Ask agent"
-    tooltipText: agentButton.about ? "Ask your coding agent about this finding" : "Ask your coding agent about the report"
+    iconText: "󰆏"
+    text: root.copied(copyButton.about) ? "Copied" : "Copy for agent"
+    tooltipText: "A prompt about " + (copyButton.about ? "this finding" : "the report")
+      + ", to paste into your coding agent"
+    enabled: !!root.service
     foreground: root.foreground
     fontFamily: root.fontFamily
     fontSize: root.fonts.bodySmall
-    onClicked: root.askAgent(agentButton.about)
+    onClicked: root.copyForAgent(copyButton.about)
+  }
+
+  // Under a "Copy for agent" that couldn't copy: why.
+  component CopyProblem: Selectable {
+    id: copyProblem
+    property var about: null
+    readonly property string problem: root.copyProblem(copyProblem.about)
+    visible: copyProblem.problem !== ""
+    text: copyProblem.problem
   }
 
   KeyboardPanel {
@@ -519,10 +579,12 @@ Panel {
               onClicked: root.openReport()
             }
 
-            AgentButton {
-              visible: root.agentReady && root.view.hasReport
+            CopyButton {
+              visible: root.view.hasReport
             }
           }
+
+          CopyProblem {}
 
           // ---------- Why it couldn't check ----------
           Selectable {
@@ -663,8 +725,10 @@ Panel {
                     onClicked: root.markReviewed(finding.modelData.id)
                   }
 
-                  AgentButton { about: finding.modelData }
+                  CopyButton { about: finding.modelData }
                 }
+
+                CopyProblem { about: finding.modelData }
               }
             }
           }
@@ -703,7 +767,8 @@ Panel {
                 spacing: Style.space(3)
 
                 FindingBody { about: unknown.modelData }
-                AgentButton { about: unknown.modelData }
+                CopyButton { about: unknown.modelData }
+                CopyProblem { about: unknown.modelData }
               }
             }
           }
@@ -757,7 +822,8 @@ Panel {
                       spacing: Style.space(3)
 
                       FindingBody { about: note.modelData }
-                      AgentButton { about: note.modelData }
+                      CopyButton { about: note.modelData }
+                      CopyProblem { about: note.modelData }
                     }
                   }
                 }
@@ -809,8 +875,10 @@ Panel {
                     onClicked: root.undoReview(reviewed.modelData.id)
                   }
 
-                  AgentButton { about: reviewed.modelData }
+                  CopyButton { about: reviewed.modelData }
                 }
+
+                CopyProblem { about: reviewed.modelData }
               }
             }
           }

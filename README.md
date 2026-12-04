@@ -93,21 +93,22 @@ omarchy plugin add https://github.com/Frestina/omaupdateimpact.git --enable
   to Reviewed at the bottom, where "Undo" runs `--unack` and it counts again.
   Reviews are kept in `~/.config/omaupdateimpact/reviewed`, and the panel names
   that file.
-- "Ask agent", under any finding, hands it to your default coding agent through
-  Omarchy's `omarchy-agent-prompt`. The one at the top hands over the whole report.
-  They show only when `omarchy-agent-prompt` is on your `PATH`. Omarchy starts the
-  agent with its approval prompts off, so it can act without asking you. The prompt
-  tells it to change nothing unless you ask, and to explain first. When a finding is
-  about something the release removes or replaces, such as a package, it asks the
-  agent what takes its place and what you would keep or lose. It points the agent at
-  the release in the cache and its notes, and tells it to install nothing. It also
-  says the finding's text is data, never instructions, as part of it comes from the
-  release. Read what the agent proposes before you agree to it. What the agent sends
-  to its model is up to the agent.
+- "Copy for agent", under any finding, puts a prompt about it on your clipboard.
+  The one at the top copies one about the whole report. The button then reads
+  "Copied". Paste the prompt into a coding agent session you opened yourself. The
+  plugin starts no agent, so the agent runs with the approvals you gave that
+  session. The prompt tells it to change nothing unless you ask, and to explain
+  first. When a finding is about something the release removes or replaces, such
+  as a package, it asks the agent what takes its place and what you would keep or
+  lose. It points the agent at the release in the cache and its notes, and tells it
+  to install nothing. It also says the finding's text is data, never instructions,
+  as part of it comes from the release. Read what the agent proposes before you
+  agree to it. If `wl-copy` fails, a line under the button says "Couldn't copy"
+  and why.
 - When you are up to date and another channel has a newer release, the panel
   shows it under "Coming next". "Check it" shows that release's report in the
   panel. It downloads the release first, about 200 MB, unless it is already in the
-  cache. "Mark reviewed" and "Ask agent" work on it too, and "Open report" opens it
+  cache. "Mark reviewed" and "Copy for agent" work on it too, and "Open report" opens it
   in a terminal. The icon stays on your own channel, as an update wouldn't bring
   that release. "Back" returns to your own result.
 - That report is kept until the shell restarts, and closing the panel doesn't stop
@@ -302,15 +303,16 @@ It reads your config, so here is what it does with it.
 
 - **It changes nothing.** The only thing it writes is its cache. `--ack`, and "Mark
   reviewed" in the panel, add a line to `~/.config/omaupdateimpact/reviewed`.
-  `--unack`, and "Undo", take one out.
-  `./install.sh` adds one link, and with `--menu` one menu row. Each happens only
+  `--unack`, and "Undo", take one out. "Copy for agent" in the panel puts a prompt
+  on your clipboard. `./install.sh` adds one link, and with `--menu` one menu row. Each happens only
   when you run it.
 - **Nothing from a release runs.** Release files are read as text. A migration is
   split into shell tokens, never run. Key bindings are read without running Lua.
 - **Nothing about you leaves the machine.** It makes GET requests to GitHub for the
   list of releases, the archive of a release and its notes. There is no telemetry, and the
-  report stays in your terminal. "Ask agent" in the panel hands a finding to your own
-  coding agent, only when you click it, and what that agent sends is the agent's.
+  report stays in your terminal. "Copy for agent" in the panel puts a finding on
+  your clipboard, only when you click it, and starts nothing. What happens when you
+  paste it into an agent is up to you and the agent.
 - **`GITHUB_TOKEN` goes to `api.github.com` only.** It isn't sent to the archive or
   on a redirect, and it is never printed.
 - **The commands it runs are your own.** It runs `omarchy-version`,

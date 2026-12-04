@@ -46,7 +46,7 @@ function view(state, fields) {
     unknowns: [],       // each unknown finding
     notes: [],
     reviewed: [],       // findings reviewed for this release, each with "Undo"
-    hasReport: false,   // a comparison, which "Ask agent" in the header can hand over
+    hasReport: false,   // a comparison, which "Copy for agent" in the header can copy
     newer: [],          // newer releases on other channels, with noUpdate
     newerProblem: "",
     unreachable: false  // a failed run that got no answer from GitHub at all
@@ -630,12 +630,10 @@ function reviewedLine(release, file) {
   return "These don't count for " + release + ". \"Undo\" makes one count again. They are kept in " + file + "."
 }
 
-// ---------- Ask agent ----------
+// ---------- Copy for agent ----------
 
-// Omarchy's own way to start the default coding agent with a prompt.
-var AGENT = "omarchy-agent-prompt"
-// Whether it is on PATH, asked of a login shell, as the shell's execArgv runs it.
-var AGENT_LOOKUP = ["bash", "-lc", "command -v " + AGENT + " >/dev/null"]
+// Puts text on the clipboard. Omarchy installs it, with wl-clipboard.
+var COPY = "wl-copy"
 // Everything from the document goes between these. Its text is JSON with < and >
 // escaped, so neither marker can appear inside it, whatever the release says.
 var DATA_START = "<omaupdateimpact-data>"
@@ -643,10 +641,26 @@ var DATA_END = "</omaupdateimpact-data>"
 // The release notes, kept in the unpacked release's folder by the command.
 var NOTES_FILE = ".omaupdateimpact-notes.md"
 
-// The argv for the shell's Util.execArgv: the launcher and one prompt, so no shell
-// ever reads the prompt's text.
-function agentCommand(prompt) {
-  return [AGENT, String(prompt)]
+// The argv the widget runs as its own process: wl-copy and one prompt, after --, so
+// no shell ever reads the prompt's text and no part of it is read as an option.
+function copyCommand(prompt) {
+  return [COPY, "--", String(prompt)]
+}
+
+// Which "Copy for agent" was clicked: one finding's, or the header's for the report.
+function copyKey(finding) {
+  return finding ? "finding:" + findingKey(finding) : "report"
+}
+
+// What a copy came to, from its run, for the button keyed key: copied, or the line
+// under it. A wl-copy that couldn't start isn't installed, and its stderr is another
+// run's, so it isn't read.
+function afterCopy(key, run) {
+  if (!run || !run.started)
+    return { key: key, copied: false, problem: "Couldn't copy: " + COPY + " isn't installed." }
+  if (run.exitCode === 0) return { key: key, copied: true, problem: "" }
+  return { key: key, copied: false, problem: "Couldn't copy: " + (lastLine(run.stderr)
+    || COPY + " stopped with exit " + run.exitCode + ", and didn't say why.") }
 }
 
 // A finding as the prompt holds it. Its items are there only when it lists things.
@@ -669,12 +683,13 @@ function dataBlock(data) {
   return DATA_START + "\n" + text + "\n" + DATA_END
 }
 
-// The one prompt "Ask agent" hands to the user's agent, about one finding, or about
-// the whole report when finding is null. omarchy-agent starts every agent with its
-// approval prompts off, and a finding's text partly comes from the release, so the
-// prompt says first to change nothing unless asked, and last that the marked text is
-// data. command is the bundled command's path, for the agent to run with --json, and
-// tag the release chosen by hand in the panel, or "" for the user's own.
+// The one prompt "Copy for agent" puts on the clipboard, about one finding, or about
+// the whole report when finding is null. It goes to whatever agent session the user
+// pastes it into, with whatever approvals that session has, and a finding's text
+// partly comes from the release. So the prompt says first to change nothing unless
+// asked, and last that the marked text is data. command is the bundled command's
+// path, for the agent to run with --json, and tag the release chosen by hand in the
+// panel, or "" for the user's own.
 function agentPrompt(v, finding, command, tag) {
   var data = {
     installed: v.installed,

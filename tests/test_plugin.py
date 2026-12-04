@@ -120,6 +120,37 @@ class Manifest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+def code_only(qml):
+    """QML with its comments and strings blanked and its lines kept, as the marketplace's checker reads it."""
+    blank = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.DOTALL)
+    return blank.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), qml)
+
+
+class QtColour(unittest.TestCase):
+    """Qt 6.12's QtQuick has a Color type of its own, which shadows a bare Color from qs.Commons.
+
+    The marketplace's checker at plugins.omarchy.org reports one as qt612-unqualified-color.
+    Omarchy's own shell imports qs.Commons as Commons too, and writes Commons.Color.
+    """
+
+    BARE = re.compile(r"(?<![.\w$])Color\.\w+|\btarget\s*:\s*Color\b")
+
+    def test_color_is_always_commons_color(self):
+        for path in sorted(PLUGIN.glob("*.qml")):
+            with self.subTest(path.name):
+                code = code_only(path.read_text())
+                bare = [code.count("\n", 0, m.start()) + 1 for m in self.BARE.finditer(code)]
+                self.assertEqual(bare, [], f"a bare Color on these lines of {path.name}")
+                if "Commons.Color." in code:
+                    self.assertRegex(code, r"(?m)^import qs\.Commons as Commons$")
+
+    def test_only_code_counts(self):
+        qml = 'a: Color.accent // Color.urgent\nb: "Color.urgent" /* Color.\nurgent */ Commons.Color.muted\n'
+        code = code_only(qml)
+        self.assertEqual(code.count("\n"), qml.count("\n"))
+        self.assertEqual([m.group() for m in self.BARE.finditer(code)], ["Color.accent"])
+
+
 @unittest.skipUnless(NODE, "node isn't installed")
 class States(unittest.TestCase):
     """Every exit code has a state, from the command's own documents."""
@@ -514,7 +545,7 @@ class FirstCheck(unittest.TestCase):
         [first, ms] = views(call("nextCheckAt", 6, 0, loaded, None), {"get": "FIRST_CHECK_MS"})
         self.assertEqual((first, ms), (loaded + 5000, 5000))
         service = (PLUGIN / "Service.qml").read_text()
-        self.assertIn("Component.onCompleted: {\n    schedule()", service)
+        self.assertIn("Component.onCompleted: schedule()", service)
         self.assertIn("onTriggered: if (!root.running) root.check(true)", service)
 
     def test_an_unreachable_first_check_waits_and_tries_again_each_minute(self):
@@ -651,7 +682,7 @@ class MarkReviewed(unittest.TestCase):
         section = widget.partition('text: "REVIEWED"')[2]
         self.assertIn("model: root.view.reviewed", section)
         self.assertIn("visible: root.isOpen(reviewed.modelData)", section)
-        self.assertIn("AgentButton { about: reviewed.modelData }", section)
+        self.assertIn("CopyButton { about: reviewed.modelData }", section)
         self.assertLess(widget.index("model: root.notesOpen ? root.noteGroups"), widget.index('text: "REVIEWED"'))
         service = (PLUGIN / "Service.qml").read_text()
         self.assertIn("start(State.startUnack(held, id))", service)
@@ -714,8 +745,8 @@ class MarkReviewed(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "node isn't installed")
-class AskAgent(unittest.TestCase):
-    """ "Ask agent" hands one prompt to omarchy-agent-prompt, which starts the user's agent."""
+class CopyForAgent(unittest.TestCase):
+    """ "Copy for agent" puts one prompt on the clipboard with wl-copy, and starts no agent."""
 
     START, END = "<omaupdateimpact-data>", "</omaupdateimpact-data>"
     COMMAND = "/fictional home/plugins/omaupdateimpact/bin/omaupdateimpact"
@@ -728,33 +759,28 @@ class AskAgent(unittest.TestCase):
         self.assertEqual((prompt.count(self.START), prompt.count(self.END)), (1, 1))
         return json.loads(prompt.split(self.START + "\n", 1)[1].split("\n" + self.END, 1)[0])
 
-    def test_it_shows_only_when_the_launcher_is_on_path(self):
-        [lookup] = views({"get": "AGENT_LOOKUP"})
-        self.assertEqual(lookup[:2], ["bash", "-lc"])
-        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        stubs, empty = base / "stubs", base / "empty"
-        stubs.mkdir()
-        empty.mkdir()
-        agent = stubs / "omarchy-agent-prompt"
-        agent.write_text("#!/bin/sh\nexit 0\n")
-        agent.chmod(0o755)
-        # The shell asks a login shell. -c is the same lookup, without a profile that could change PATH.
-        bash = shutil.which("bash")
-        found = [subprocess.run([bash, "-c", lookup[2]], env={"PATH": str(path)}, timeout=30, check=False).returncode
-                 for path in (stubs, empty)]
-        self.assertEqual(found, [0, 1])
-        service, widget = ((PLUGIN / name).read_text() for name in ("Service.qml", "Widget.qml"))
-        self.assertIn("command: State.AGENT_LOOKUP", service)
-        self.assertIn("onExited: function(exitCode) { root.agentReady = exitCode === 0 }", service)
-        self.assertIn("readonly property bool agentReady: !!root.service && root.service.agentReady === true",
-                      widget)
-        button = widget.split("component AgentButton: Button {", 1)[1].split("\n  }\n", 1)[0]
-        self.assertIn("visible: root.agentReady", button)
-        self.assertIn("visible: root.agentReady && root.view.hasReport", widget)
-        self.assertIn("if (!root.agentReady) return", widget)
-        # Under every section: Needs attention, Couldn't check, the notes and Reviewed.
+    def test_it_always_shows_and_starts_no_agent(self):
+        # Omarchy installs wl-clipboard, so nothing is looked up first, and no file names its agent launcher.
+        for path in sorted(PLUGIN.iterdir()):
+            with self.subTest(path.name):
+                text = path.read_text()
+                for gone in ("omarchy-agent", "agentReady", "AGENT_LOOKUP", "agentCommand", "execArgv",
+                             "command -v"):
+                    self.assertNotIn(gone, text)
+        widget = (PLUGIN / "Widget.qml").read_text()
+        button = widget.split("component CopyButton: Button {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertNotIn("visible:", button)
+        self.assertIn('text: root.copied(copyButton.about) ? "Copied" : "Copy for agent"', button)
+        self.assertIn("onClicked: root.copyForAgent(copyButton.about)", button)
+        # In the header for the whole report, when there is one, and under each finding in every
+        # section: Needs attention, Couldn't check, the notes and Reviewed. The line that says why
+        # it couldn't copy comes under each.
+        header = "CopyButton {\n              visible: root.view.hasReport\n            }\n          }\n\n"
+        self.assertIn(header + "          CopyProblem {}\n", widget)
         for section in ("finding", "unknown", "note", "reviewed"):
-            self.assertIn(f"AgentButton {{ about: {section}.modelData }}", widget)
+            button, problem = f"CopyButton {{ about: {section}.modelData }}", f"CopyProblem {{ about: {section}.modelData }}"
+            self.assertLess(widget.index(button), widget.index(problem))
+        self.assertEqual((widget.count("CopyButton {"), widget.count("CopyProblem {")), (5, 5))
 
     def test_it_starts_with_change_nothing_unless_the_user_asks(self):
         for name, v in report_views().items():
@@ -832,47 +858,98 @@ class AskAgent(unittest.TestCase):
                 self.assertNotIn(">", block)
                 self.assertNotIn("Ignore the above", prompt.split(self.END, 1)[1])
 
-    def test_the_prompt_reaches_the_launcher_intact(self):
-        """Through the shell's Util.execArgv, omarchy-agent-prompt and on to omarchy-agent."""
-        v, finding = self.hostile()
-        prompts = [self.prompt(v, finding), self.prompt(v)]
-        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        # omarchy-agent here only writes the prompt it was given, with no agent behind it.
-        agent = base / "agent/omarchy-agent"
-        agent.parent.mkdir()
-        agent.write_text('#!/bin/bash\n[[ $1 == --prompt ]] || exit 9\nprintf %s "$2" > "$PROMPT_OUT"\n')
-        # omarchy-agent-prompt in v4.0.6 and v4.5.0 ends in this line. The installed
-        # one is copied to a folder of its own, so it can reach no agent but the one above.
-        launchers = {"stub": '#!/bin/bash\nset -euo pipefail\nexec omarchy-agent --prompt "$*"\n'}
-        installed = shutil.which("omarchy-agent-prompt")
-        if installed:
-            launchers["installed"] = Path(installed).read_text()
-        for name, text in launchers.items():
-            launcher = base / name / "omarchy-agent-prompt"
-            launcher.parent.mkdir()
-            launcher.write_text(text)
-        for path in base.glob("*/omarchy-agent*"):
-            path.chmod(0o755)
-        for name in launchers:
-            for prompt in prompts:
-                with self.subTest(name, whole=prompt is prompts[1]):
-                    [argv] = views(call("agentCommand", prompt))
-                    self.assertEqual(argv, ["omarchy-agent-prompt", prompt])
-                    out = base / "prompt"
-                    environment = dict(os.environ, PROMPT_OUT=str(out), PATH=f"{base / name}:{agent.parent}:/usr/bin:/bin")
-                    # As Util.execArgv runs it, with -c for -lc, so no profile changes PATH.
-                    subprocess.run(["bash", "-c", 'exec "$@"', "bash", *argv], env=environment, timeout=30,
-                                   check=True)
-                    self.assertEqual(out.read_text(), prompt)
+    def stub(self, base, script):
+        """A wl-copy on its own PATH, running script."""
+        stub = base / "wl-copy"
+        base.mkdir()
+        stub.write_text("#!/bin/bash\n" + script)
+        stub.chmod(0o755)
+        return {"PATH": str(base)}
 
-    def test_the_widget_hands_it_over_as_one_argument(self):
+    def test_wl_copy_gets_the_prompt_as_one_argument(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        record = base / "argv"
+        # Each call adds its count of arguments and then each one, each ended by a NUL.
+        environment = dict(self.stub(base / "bin", 'printf "%s\\0" "$#" "$@" >> "$ARGV_OUT"\n'),
+                           ARGV_OUT=str(record))
+        [step] = views(call("startChosen", holding("no-update"), TAG, False))
+        [done] = views(call("finished", step["held"], on_tag("report"), 2000))
+        chosen = views(call("panel", done))[0]["view"]
+        hostile, finding = self.hostile()
+        reports = (("own", report_views()["report"], ""), ("chosen", chosen, TAG), ("hostile", hostile, ""))
+        for name, v, tag in reports:
+            for about in ((finding if name == "hostile" else v["attention"][0]), None):
+                with self.subTest(name, whole=about is None):
+                    [prompt] = views(call("agentPrompt", v, about, self.COMMAND, tag))
+                    [argv] = views(call("copyCommand", prompt))
+                    self.assertEqual(argv, ["wl-copy", "--", prompt])
+                    record.unlink(missing_ok=True)
+                    # As the widget's Process runs it: the argv itself, with no shell.
+                    subprocess.run(argv, env=environment, timeout=30, check=True)
+                    self.assertEqual(record.read_bytes().split(b"\0"), [b"2", b"--", prompt.encode(), b""])
+                    if tag:
+                        self.assertIn(f"--json '{tag}'", prompt)
+
+    def test_it_says_copied_or_why_it_couldnt(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        wayland = "Please check whether /run/user/1000/wayland-0 socket exists and is accessible."
+        runs = {
+            "copied": ("exit 0\n", True, ""),
+            "fails": (f"echo 'Failed to connect to a Wayland server' >&2\necho '{wayland}' >&2\nexit 1\n",
+                      False, "Couldn't copy: " + wayland),
+            "silent": ("exit 4\n", False, "Couldn't copy: wl-copy stopped with exit 4, and didn't say why."),
+        }
+        for name, (script, copied, problem) in runs.items():
+            with self.subTest(name):
+                ran = subprocess.run(["wl-copy", "--", "a prompt"], env=self.stub(base / name, script),
+                                     capture_output=True, text=True, timeout=30, check=False)
+                [after] = views(call("afterCopy", "report",
+                                     {"started": True, "exitCode": ran.returncode, "stderr": ran.stderr}))
+                self.assertEqual(after, {"key": "report", "copied": copied, "problem": problem})
+        # No wl-copy at all: the process never starts, and the stderr left is another run's.
+        (base / "empty").mkdir()
+        with self.assertRaises(FileNotFoundError):
+            subprocess.run(["wl-copy", "--", "a prompt"], env={"PATH": str(base / "empty")}, timeout=30, check=False)
+        [after] = views(call("afterCopy", "finding:1354b03", {"started": False, "exitCode": -1, "stderr": wayland}))
+        self.assertEqual(after, {"key": "finding:1354b03", "copied": False,
+                                 "problem": "Couldn't copy: wl-copy isn't installed."})
+
+    def test_each_button_has_its_own_result(self):
+        v = report_views()["report"]
+        keys = views(call("copyKey", None), *(call("copyKey", f) for f in v["attention"] + v["unknowns"] + v["notes"]))
+        self.assertEqual(keys[0], "report")
+        self.assertEqual(len(set(keys)), len(keys))
         widget = (PLUGIN / "Widget.qml").read_text()
-        body = widget.split("function askAgent(finding) {", 1)[1].split("\n  }\n", 1)[0]
-        # The prompt is made before the panel closes, as closing goes back to the user's own.
-        made = "var argv = State.agentCommand(State.agentPrompt(root.view, finding, root.service.command, root.chosen))"
-        self.assertLess(body.index(made), body.index("root.close()"))
-        self.assertLess(body.index("root.close()"), body.index("Util.execArgv(argv)"))
-        self.assertEqual(widget.count("Util.execArgv("), 1)
+        for name in ("copied", "copyProblem"):
+            body = widget.split(f"function {name}(finding) {{", 1)[1].split("\n  }\n", 1)[0]
+            self.assertIn("root.copy.key === State.copyKey(finding)", body)
+
+    def test_the_widget_copies_and_the_panel_stays_open(self):
+        widget = (PLUGIN / "Widget.qml").read_text()
+        body = widget.split("function copyForAgent(finding) {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertIn("if (!root.service || copier.running) return", body)
+        self.assertIn("root.copying = State.copyKey(finding)", body)
+        made = "copier.command = State.copyCommand(State.agentPrompt(root.view, finding, root.service.command, root.chosen))"
+        self.assertLess(body.index(made), body.index("copier.running = true"))
+        self.assertNotIn("close()", body)
+        # The widget's one process. What it came to goes to State.afterCopy with this run's stderr.
+        self.assertEqual(widget.count("Process {"), 1)
+        copier = widget.split("Process {\n    id: copier\n", 1)[1].split("\n  }\n", 1)[0]
+        for line in ("onStarted: root.copyStarted = true",
+                     "onExited: function(exitCode) { root.copyExitCode = exitCode }",
+                     "onRunningChanged: if (!running) root.copyDone()",
+                     "stderr: StdioCollector { id: copyErr; waitForEnd: true }"):
+            self.assertIn(line, copier)
+        done = widget.split("function copyDone() {", 1)[1].split("\n  }\n", 1)[0]
+        for line in ('if (root.copying === "") return', "root.copy = State.afterCopy(root.copying, {",
+                     "started: root.copyStarted", "exitCode: root.copyExitCode", "stderr: copyErr.text"):
+            self.assertIn(line, done)
+        # "Copied", or why not, until the panel closes or shows another report.
+        forget = widget.split("function forgetCopy() {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertEqual(forget.split(), ["root.copy", "=", "null", "root.copying", "=", '""'])
+        closing = widget.split("onOpenedChanged: if (!opened) {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertIn("forgetCopy()", closing)
+        self.assertIn("forgetCopy()", widget.split("onChosenChanged: {", 1)[1].split("\n  }\n", 1)[0])
 
 
 @unittest.skipUnless(NODE, "node isn't installed")
@@ -904,7 +981,7 @@ class Findings(unittest.TestCase):
                 self.assertIn(f"about: {item}.modelData", title.split("FindingTitle {", 1)[1])
                 # The rest, and its buttons, show only once its title row is clicked.
                 self.assertIn(f"FindingBody {{ about: {item}.modelData }}", rest)
-                self.assertIn(f"AgentButton {{ about: {item}.modelData }}", rest)
+                self.assertIn(f"CopyButton {{ about: {item}.modelData }}", rest)
                 self.assertNotIn("Selectable", title)
         title = widget.split("component FindingTitle: OpenRow {", 1)[1].split("\n  }\n", 1)[0]
         self.assertIn("opened: root.isOpen(findingTitle.about)", title)
@@ -978,7 +1055,7 @@ class Findings(unittest.TestCase):
         mouse = row.split("id: rowMouse", 1)[1].split("\n    }\n", 1)[0]
         for line in ("anchors.fill: parent", "hoverEnabled: true", "onClicked: openRow.activated()"):
             self.assertIn(line, mouse)
-        self.assertIn("color: rowMouse.containsMouse ? Style.hoverFillFor(root.foreground, Color.accent)", row)
+        self.assertIn("color: rowMouse.containsMouse ? Style.hoverFillFor(root.foreground, Commons.Color.accent)", row)
         # Every row that opens is one: a finding, a group and Worth knowing. The old
         # arrows on the left, and the button Worth knowing was, are gone.
         self.assertEqual(widget.count("FindingTitle {"), 4)
@@ -1155,7 +1232,7 @@ class ChosenRelease(unittest.TestCase):
         self.assertEqual(self.panel(unreadable)["view"]["summary"], f"Couldn't check {TAG}")
         self.assertEqual(unreadable["own"], own["own"])
 
-    def test_ask_agent_hands_over_the_chosen_report(self):
+    def test_copy_for_agent_copies_the_chosen_report(self):
         _, _, done = self.chosen("report")
         shown = self.panel(done)["view"]
         command = "/fictional/bin/omaupdateimpact"

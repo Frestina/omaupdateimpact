@@ -12,7 +12,7 @@ there. They read the fictional home, so they show no data of yours. The home als
 holds a copy of this plugin whose bin/omaupdateimpact only prints one of the golden
 documents in tests/fixtures/json, which are the command's own output on small
 fictional trees. In that copy, the panel opens with its first finding open, as a
-click on its title would, so its fix, "Mark reviewed" and "Ask agent" show.
+click on its title would, so its fix, "Mark reviewed" and "Copy for agent" show.
 
 Its bar sits at the top, under yours, with the icon just left of fleetlog's, between
 Frestina's other plugins, as on a real bar. Its panels place themselves below one

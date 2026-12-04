@@ -35,8 +35,6 @@ Item {
   readonly property var panel: State.panel(held)
   // Where --ack and --unack keep reviews, for the panel to name.
   readonly property string reviewedFile: State.reviewedFile(Quickshell.env("XDG_CONFIG_HOME"))
-  // Whether omarchy-agent-prompt is on PATH, so "Ask agent" can show. Looked up once.
-  property bool agentReady: false
 
   // Hours between checks, handed over by the widget. 0 checks only when asked.
   property int checkEveryHours: State.DEFAULT_HOURS
@@ -128,17 +126,7 @@ Item {
     timer.restart()
   }
 
-  Component.onCompleted: {
-    schedule()
-    agentLookup.running = true
-  }
-
-  // command -v in a login shell, as the shell's execArgv starts the agent.
-  Process {
-    id: agentLookup
-    command: State.AGENT_LOOKUP
-    onExited: function(exitCode) { root.agentReady = exitCode === 0 }
-  }
+  Component.onCompleted: schedule()
 
   Timer {
     id: timer

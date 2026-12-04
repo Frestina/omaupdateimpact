@@ -91,22 +91,22 @@ fix moves `main` past the commit in review.
 
 ## Done when
 
-- [ ] "Copy for agent" shows under each finding and in the header, on the user's
+- [x] "Copy for agent" shows under each finding and in the header, on the user's
       own report and on a chosen one, and copies the prompt with `wl-copy -- <prompt>`.
-- [ ] "Copied" shows on success, and "Couldn't copy" with the reason when
+- [x] "Copied" shows on success, and "Couldn't copy" with the reason when
       `wl-copy` fails or is missing. The panel stays open.
-- [ ] Nothing in `plugin/` names `omarchy-agent-prompt` or `omarchy-agent`, and
+- [x] Nothing in `plugin/` names `omarchy-agent-prompt` or `omarchy-agent`, and
       the service looks nothing up for it.
-- [ ] The prompt's text is unchanged, and its tests pass as they were.
-- [ ] The line behind `qt612-unqualified-color` is fixed, or the handoff says why
+- [x] The prompt's text is unchanged, and its tests pass as they were.
+- [x] The line behind `qt612-unqualified-color` is fixed, or the handoff says why
       it couldn't be found.
-- [ ] The README, the comments and `demo/run` say "Copy for agent", and nothing in
+- [x] The README, the comments and `demo/run` say "Copy for agent", and nothing in
       the repository tells users the plugin starts their agent.
 - [ ] `preview.png` shows "Copy for agent".
-- [ ] A copy in a real shell puts the prompt on the clipboard, checked with
+- [x] A copy in a real shell puts the prompt on the clipboard, checked with
       `wl-paste` against the prompt the tests build.
 - [ ] `v0.3.10` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
 - [ ] The owner confirmed the edit and the reply, 14152 targets 0.3.10's SHA, and
       the marketplace's checks ran on it.
-- [ ] `tests/run` passes.
+- [x] `tests/run` passes.

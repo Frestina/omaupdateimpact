@@ -103,4 +103,4 @@ when.
 | 045 | [Reading a release has one budget](045-reading-budget.md) | 044 | done |
 | 046 | [A release's download and unpacking are bounded](046-bounded-download.md) | 045 | done |
 | 047 | [Every request to GitHub has a deadline](047-download-deadline.md) | 046 | done |
-| 048 | ["Ask agent" becomes "Copy for agent"](048-copy-for-agent.md) | 047 | todo |
+| 048 | ["Ask agent" becomes "Copy for agent"](048-copy-for-agent.md) | 047 | in progress |

@@ -1072,8 +1072,14 @@ argument that no shell reads, as Omarchy's notifications panel copies. The panel
 stays open. On exit 0 the button reads "Copied" until the panel closes or shows
 another report. When `wl-copy` can't start or exits non-zero, a line under the
 button says "Couldn't copy" and why: the last line of stderr, or that `wl-copy`
-isn't installed. Omarchy installs `wl-clipboard`, so the button always shows and
-nothing is looked up first.
+isn't installed. With nothing on stderr, it gives the exit code. Only the last copy
+shows: a new one clears the one before, and a click while a copy runs does nothing.
+Omarchy installs `wl-clipboard`, so the button always shows and nothing is looked
+up first.
+
+`wl-copy` forks a child that holds the clipboard, and its stderr, until something
+else is copied. The widget's process ends when `wl-copy` itself exits, so "Copied"
+shows at once. On Quickshell 0.3.2 both arrive about 4 ms after the start.
 
 The prompt says, in this order: change nothing
 on this machine unless the user asks, and then only what they asked, and explain
@@ -1121,6 +1127,10 @@ Nothing else in the panel changes anything.
 - CI lints `plugin/*.qml` with a Qt 6 `qmllint` on the Arch job, and fails on a
   warning. The command leaves its own plugin out, so this is where its QML is
   linted.
+- The QML writes `Commons.Color`, with `qs.Commons` imported as `Commons` too, never
+  a bare `Color`. Qt 6.12's QtQuick has a `Color` type of its own, which shadows the
+  shell's. The marketplace's checker reports a bare one as `qt612-unqualified-color`,
+  and a test fails on one outside comments and strings, as that checker reads it.
 - CI fetches the shell from both release tags on GitHub to lint against, and takes
   Quickshell's own modules from Arch's `quickshell` package. `tests/lint-plugin`
   does the same with any Omarchy tree, such as one in the cache.

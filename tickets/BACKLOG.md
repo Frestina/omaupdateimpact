@@ -228,3 +228,11 @@ Paths already ruled out are not here; they are under
 - **The plugin reads all of stdout.** The command is the plugin's own, so its output
   is trusted and isn't cut while it is read, only the stderr line it shows. Marketplace
   reviewers ask for limits while receiving. Revisit in 023 if review asks.
+- **`demo/run` takes the real shell's socket.** Omarchy's shell names its IPC socket
+  from its config path and `WAYLAND_DISPLAY`. The demo shell has the same two, so on
+  start it deletes the real shell's socket file and binds its own, and leaves a dead
+  one when it stops. Found in 048, on 2026-12-04. The real shell keeps answering
+  through `omarchy-shell`'s `qs ipc` fallback, only slower, until it restarts. Giving
+  the demo shell `WAYLAND_DISPLAY` as the absolute path to the same socket gives it
+  a name of its own, and the 048 runs did that by hand. A fix is a line in
+  `session()`, and a refusal to start if that name's socket exists.
