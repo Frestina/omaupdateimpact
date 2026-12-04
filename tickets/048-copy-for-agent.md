@@ -102,7 +102,7 @@ fix moves `main` past the commit in review.
       it couldn't be found.
 - [x] The README, the comments and `demo/run` say "Copy for agent", and nothing in
       the repository tells users the plugin starts their agent.
-- [ ] `preview.png` shows "Copy for agent".
+- [x] `preview.png` shows "Copy for agent".
 - [x] A copy in a real shell puts the prompt on the clipboard, checked with
       `wl-paste` against the prompt the tests build.
 - [ ] `v0.3.10` and its GitHub release exist on the commit at the top of `main`

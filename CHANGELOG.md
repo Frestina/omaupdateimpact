@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.10 (2026-12-04)
+
+- "Ask agent" in the panel is now "Copy for agent". It puts the same prompt on
+  your clipboard, with `wl-copy`, for you to paste into a coding agent session you
+  opened yourself. The plugin no longer starts an agent. Omarchy's
+  `omarchy-agent-prompt` starts every agent with its approval prompts off, and
+  can't be asked for read-only, so only the prompt's words held the agent back.
+  Now the agent runs with the approvals you gave that session. The button always
+  shows, and reads "Copied" once it has copied. When `wl-copy` fails, a line under
+  it says "Couldn't copy" and why. The panel stays open.
+- The panel's colours now come from `Commons.Color`, never a bare `Color`. Qt
+  6.12's QtQuick has a `Color` type of its own, which can shadow the shell's.
+
 ## 0.3.9 (2026-12-02)
 
 - The command and the plugin are the same as in 0.3.8. One test fixture's
