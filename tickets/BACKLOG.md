@@ -139,6 +139,22 @@ Paths already ruled out are not here; they are under
 - **The watch stops if the repo goes quiet.** GitHub turns off scheduled workflows
   after 60 days with no activity in a public repo, and warns by email first. Waits
   for 0.1.0, since it only applies once the repo is public.
+- **The plugin lint caught no real breaks.** On 2026-11-25, 0.3.7's lint was run
+  on 308 marketplace plugins at their commits before two releases (4.0.2 to 4.0.3,
+  and 4.0.6 to 4.5.0). It caught none of 11 known breaks, and none of the 9 plugins
+  fixed after the release. All 19 warnings on 4.5.0 were the harmless
+  `id-shadows-member` about `content`. Plugins reach the shell through
+  `property var bar`, so `qmllint` sees the same thing in both versions. The README
+  already calls the check a hint, so nothing it says is wrong, but it could say so
+  more plainly. Waits for a way to see what a plugin reaches through `bar`.
+- **`qmllint` 6.12.0 crashes on one QML pattern:** a `try {} catch (e) {}` inside
+  any `case` of a `switch` but the last. At least one marketplace plugin has it. The
+  lint already reports the crash as `unknown`. But the plugin checks on a timer, so
+  someone with such a plugin installed gets Omarchy's "Process crashed" notification
+  on every check. Turning core dumps off for `qmllint` keeps no core, but systemd
+  still logs the crash and Omarchy still notifies. Remembering a plugin and commit
+  that crashed, and not linting it again, would stop it. Waits for a real report,
+  or the next change to the lint.
 - **A plugin folder named like a systemd one.** The walk shared with the commands
   check skips `.wants` and `.requires` folders, so QML in one isn't linted. No QML
   project names a folder that way, so this waits for a real report.

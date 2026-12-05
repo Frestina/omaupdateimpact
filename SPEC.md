@@ -87,8 +87,8 @@ An update delivers what the user's channel delivers, so that is the default.
 
 | Channel | Default target |
 | --- | --- |
-| stable | the latest non-prerelease release |
-| rc | the newest release, prereleases included |
+| stable | the newest tag shaped `v1.2.3` |
+| rc | the newest tag, RCs included |
 | edge, dev, anything else | no tag exists: exit 2 and ask for an explicit tag |
 
 The channel comes from `omarchy-version-channel`. It is looked up on `PATH`, like
@@ -97,8 +97,17 @@ counts as anything else: the message says they disagree and names each. It can't
 see a linked checkout, so an installed version of `dev` means the dev channel.
 `--channel` overrides it and a tag argument overrides both.
 
-"Newest" goes by version, not date, because the API sorts by date and a stable
-patch can come after an RC. Whether a release is a prerelease goes by its tag.
+Releases are found by their git tags, all of them in one request to
+`git/matching-refs/tags/v`, and not by GitHub's Releases. Omarchy tags a release and
+ships it before it publishes the GitHub Release. On 2026-12-05, `v4.6.0` was tagged
+and on stable while `releases/latest` still named `v4.5.0`, so both channels said
+there was no update. A tag can also come a little before its packages reach the
+mirror. Then the report covers an update that isn't delivered yet: a false alarm,
+not a miss. The archive is fetched by tag, so it needs no Release.
+
+"Newest" goes by version, not by name or date, so `v4.10.0` comes after `v4.9.0`
+and a stable patch can come after an RC. Whether a release is a prerelease goes by
+its tag.
 
 A tag must look like `v1.2.3` or `v1.2.3-rc1`, because it becomes a cache path. A
 tag argument of any other shape is exit 2 before anything else happens, even with
@@ -106,7 +115,7 @@ tag argument of any other shape is exit 2 before anything else happens, even wit
 
 If the target is what's installed, it says so, names any newer release on another
 channel, and exits 0: there is no update. Nothing is downloaded. If the list of
-releases can't be fetched, it says so and still exits 0.
+tags can't be fetched, it says so and still exits 0.
 
 The tag `v4.5.0-rc2` is the package `4.5.0rc2-1`. The epoch and the pkgrel don't
 make a different release, so `4.0.6-2` and `v4.0.6` are the same version. A dev or
@@ -197,7 +206,7 @@ the last byte, and a read that is waiting stops at it:
   v4.5.0-rc3's in 126 s, at 1.4 MB/s for the slower. 10 minutes needs about
   300 KB/s, so a slower link can't check, and says the release took too long.
 - each API request: 2 minutes, and at most 16 MiB read. The largest, the list of
-  releases, was 568 KiB on 2026-12-02.
+  tags, was 26 KiB for 79 tags on 2026-12-05.
 
 The archive's deadline is under the cache's 15-minute wait below, so a run waiting
 for the lock sees it freed, unless unpacking takes more than 5 minutes. Past it,
@@ -210,9 +219,11 @@ leave one line and no file. The line says which limit it passed.
 After the archive, the release's notes come from `releases/tags/<tag>`, and are kept
 in its folder as `.omaupdateimpact-notes.md`, as GitHub sent them. They are written
 whole and then moved into place, so notes cut short never pass for the notes. A
-release with no notes, or a tag with no release (a 404), keeps empty notes, so it
-isn't asked again. A release already in the cache without notes asks for them
-alone. Notes that can't be fetched leave one line on stderr and no file, so the next
+release with no notes keeps empty notes, so it isn't asked again. A tag with no
+release yet (a 404) keeps no file, as Omarchy publishes the release after the tag.
+The run says on one line of stderr that the release's notes aren't published yet, so
+no finding says why, and a later run asks again. A release already in the cache
+without notes asks for them alone. Notes that can't be fetched leave one line on stderr and no file, so the next
 run asks again. Nothing else changes: the findings, the "Checked" line and the exit
 code are the same, only without reasons. With `--target`, the notes are read from
 that folder if they are there, and never fetched.
@@ -1221,6 +1232,10 @@ So this tool can't gate an update, and users have to run it themselves.
   own read-only flags would mean a table of flags for two dozen agents, which
   change, in a plugin that holds no rules, and some agents have no read-only mode.
   The panel copies the prompt instead.
+- **Choosing the release from the package repository.** Asking a mirror would
+  send a request somewhere other than GitHub. The local package database is only
+  as new as the last sync, which the update itself does. The tags come first
+  anyway, and the archive is fetched by tag.
 
 ## Open questions
 

@@ -15,18 +15,17 @@ later are in [BACKLOG.md](BACKLOG.md).
 - **Statuses:** `todo`, `in progress`, `done`, `blocked`.
 - New work found along the way goes to the backlog or a new ticket, never into
   the current one.
-- **Nothing is pushed while an update is in review.** `omarchy plugin add` clones
+- **`main` on GitHub stays on the verified commit.** `omarchy plugin add` clones
   `main` as it is, so a push reaches users before the marketplace verifies it, and
-  moves `main` off the SHA in review. 039's update request
-  ([issue 14152](https://github.com/omacom/omarchy-plugin-marketplace/issues/14152))
-  asks for the commit tagged `v0.3.10`, `1f0fee82a7d39f71390540b84920d053738b8c88`,
-  which the issue names in full. Commits wait
-  on `main` here until it is verified. A release's tag is the top of `main` on
-  GitHub, and the request's "Target commit" names it: the form asks for the
-  current HEAD, and the catalog shows "Update unverified" once HEAD moves past the
-  verified commit. Ticking a ticket after its tag is committed here, not pushed.
-  Changing the target means editing that field, which reruns the checks; a comment
-  naming a new SHA doesn't.
+  the catalog shows "Update unverified" once `main` moves past the verified commit.
+  So commits wait on `main` here and go out only with a release: its tag is the top
+  of `main` on GitHub, and an update request names its full SHA in "Target commit".
+  Ticking a ticket after its tag is committed here, not pushed. The marketplace
+  verified 0.3.10, `1f0fee82a7d39f71390540b84920d053738b8c88`, on 2026-12-04
+  ([issue 14152](https://github.com/omacom/omarchy-plugin-marketplace/issues/14152)).
+  No update request is in review. Changing a request's target means editing its
+  "Target commit" field, which reruns the checks; a comment naming a new SHA
+  doesn't.
 - **Fixtures are fictional.** No real paths, hostnames or personal config in the
   tests, the docs or the demo. The exception is unchanged Omarchy release files,
   kept with Omarchy's license and their source tag.
@@ -94,7 +93,7 @@ when.
 | 036 | [Check soon after loading, and wait for the network](036-first-check-sooner.md) | 035 | done |
 | 037 | [Lint and check against v4.5.0](037-lint-against-v4-5-0.md) | 011 | done |
 | 038 | [The bar's mark is the icon's label](038-bar-mark-as-label.md) | 037 | done |
-| 039 | [Release 0.3.0 and update the listing](039-release-0-3-0.md) | 023, 038, 040, 041, 042, 043, 044, 045, 046, 047, 048 | in progress |
+| 039 | [Release 0.3.0 and update the listing](039-release-0-3-0.md) | 023, 038, 040, 041, 042, 043, 044, 045, 046, 047, 048, 049 | in progress |
 | 040 | [The migration reader's work is bounded](040-bounded-migration-reader.md) | 038 | done |
 | 041 | [A $(...) with no command doesn't stop the run](041-empty-command-substitution.md) | 040 | done |
 | 042 | [Every reader of release text is bounded](042-bounded-release-reading.md) | 040 | done |
@@ -104,3 +103,4 @@ when.
 | 046 | [A release's download and unpacking are bounded](046-bounded-download.md) | 045 | done |
 | 047 | [Every request to GitHub has a deadline](047-download-deadline.md) | 046 | done |
 | 048 | ["Ask agent" becomes "Copy for agent"](048-copy-for-agent.md) | 047 | done |
+| 049 | [Find releases by their tags](049-releases-from-tags.md) | 048 | todo |

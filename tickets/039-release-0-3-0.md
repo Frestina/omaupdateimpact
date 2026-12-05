@@ -2,7 +2,7 @@
 id: "039"
 title: Release 0.3.0 and update the listing
 milestone: M4 Plugin
-depends_on: ["023", "038", "040", "041", "042", "043", "044", "045", "046", "047", "048"]
+depends_on: ["023", "038", "040", "041", "042", "043", "044", "045", "046", "047", "048", "049"]
 ---
 
 # 039 Release 0.3.0 and update the listing
@@ -109,6 +109,15 @@ and get the marketplace to verify it.
   the marketplace's `qt612-unqualified-color` in the same release. 0.3.10 is the
   release 14152 then targets, and the boxes below then name it.
 
+- The marketplace verified 0.3.10 (`1f0fee8`) on 2026-12-04, and closed 14152.
+  The next day the owner found that both channels missed `v4.6.0`, which was
+  tagged and on stable with no GitHub Release yet
+  ([issue 4](https://github.com/Frestina/omaupdateimpact/issues/4)). The owner
+  chose to fix it in 049 and release 0.3.11, with a new update request, since
+  14152 is closed. The boxes below then name 0.3.11, and the clean-machine install
+  is done on it. `main` on GitHub stays on the verified commit between releases,
+  as the hold note in `tickets/README.md` now says.
+
 ## Not in this ticket
 
 - Any change to the command or the plugin. Something found here goes to the
@@ -116,17 +125,17 @@ and get the marketplace to verify it.
 
 ## Done when
 
-- [x] `--version` and `manifest.json` say 0.3.10, and the changelog dates 0.3.0
-      through 0.3.10.
+- [ ] `--version` and `manifest.json` say 0.3.11, and the changelog dates 0.3.0
+      through 0.3.11.
 - [x] `preview.png` shows the new panel buttons, its first finding open and the
       rest closed, and no real data.
 - [x] The scan of the committed tree has no `FINDING`-level result, and no
       `remote-git-execution-unpinned`, which 0.2.0's tree did produce.
-- [x] The README's clone names `v0.3.10`.
-- [x] `v0.3.0` to `v0.3.10` and their GitHub releases exist, `v0.3.10` on the commit
+- [ ] The README's clone names `v0.3.11`.
+- [ ] `v0.3.0` to `v0.3.11` and their GitHub releases exist, `v0.3.11` on the commit
       pushed to `main`.
-- [x] CI passed on that push.
+- [ ] CI passed on that push.
 - [ ] The owner confirmed the update request, and the marketplace verified the new
       SHA.
-- [ ] `omarchy plugin add` on a clean machine installs `v0.3.10`'s `main`.
+- [ ] `omarchy plugin add` on a clean machine installs `v0.3.11`'s `main`.
 - [x] `tests/run` passes.
