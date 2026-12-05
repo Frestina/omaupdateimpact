@@ -135,7 +135,7 @@ and get the marketplace to verify it.
 - [x] `v0.3.0` to `v0.3.11` and their GitHub releases exist, `v0.3.11` on the commit
       pushed to `main`.
 - [x] CI passed on that push.
-- [ ] The owner confirmed the update request, and the marketplace verified the new
+- [x] The owner confirmed the update request, and the marketplace verified the new
       SHA.
 - [x] `omarchy plugin add` on a clean machine installs `v0.3.11`'s `main`.
 - [x] `tests/run` passes.

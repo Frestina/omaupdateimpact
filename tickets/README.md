@@ -21,10 +21,8 @@ later are in [BACKLOG.md](BACKLOG.md).
   So commits wait on `main` here and go out only with a release: its tag is the top
   of `main` on GitHub, and an update request names its full SHA in "Target commit".
   Ticking a ticket after its tag is committed here, not pushed. The marketplace
-  verified 0.3.10, `1f0fee82a7d39f71390540b84920d053738b8c88`, on 2026-12-04
-  ([issue 14152](https://github.com/omacom/omarchy-plugin-marketplace/issues/14152)).
-  [Issue 16960](https://github.com/omacom/omarchy-plugin-marketplace/issues/16960)
-  asks for 0.3.11, `a5ef9dd672bb5c91fbe5ea09cd246bf92f74a362`, and is in review.
+  verified 0.3.11, `a5ef9dd672bb5c91fbe5ea09cd246bf92f74a362`, on 2026-12-05
+  ([issue 16960](https://github.com/omacom/omarchy-plugin-marketplace/issues/16960)).
   Changing a request's target means editing its "Target commit" field, which
   reruns the checks; a comment naming a new SHA doesn't.
 - **Fixtures are fictional.** No real paths, hostnames or personal config in the
@@ -94,7 +92,7 @@ when.
 | 036 | [Check soon after loading, and wait for the network](036-first-check-sooner.md) | 035 | done |
 | 037 | [Lint and check against v4.5.0](037-lint-against-v4-5-0.md) | 011 | done |
 | 038 | [The bar's mark is the icon's label](038-bar-mark-as-label.md) | 037 | done |
-| 039 | [Release 0.3.0 and update the listing](039-release-0-3-0.md) | 023, 038, 040, 041, 042, 043, 044, 045, 046, 047, 048, 049 | in progress |
+| 039 | [Release 0.3.0 and update the listing](039-release-0-3-0.md) | 023, 038, 040, 041, 042, 043, 044, 045, 046, 047, 048, 049 | done |
 | 040 | [The migration reader's work is bounded](040-bounded-migration-reader.md) | 038 | done |
 | 041 | [A $(...) with no command doesn't stop the run](041-empty-command-substitution.md) | 040 | done |
 | 042 | [Every reader of release text is bounded](042-bounded-release-reading.md) | 040 | done |
