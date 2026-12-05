@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.12 (2026-12-05)
 
 - A removal of a list the migration fills with names now names those packages,
   as "may remove". v4.6.0's 1795805414 drops `dell-xps13-sidecar-amps` this way,
