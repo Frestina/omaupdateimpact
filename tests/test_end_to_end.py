@@ -18,7 +18,13 @@ from pathlib import Path
 from unittest import mock
 
 from tests import demo, drift_watch, golden
-from tests.test_omaupdateimpact import QMLLINT_OUTPUT, QT6_VERSION, ProgramCase, impact
+from tests.test_omaupdateimpact import (
+    QMLLINT_OUTPUT,
+    QT6_VERSION,
+    ProgramCase,
+    impact,
+    tag_refs,
+)
 
 REPOSITORY = Path(__file__).parent.parent
 COMMAND = REPOSITORY / "bin/omaupdateimpact"
@@ -1061,8 +1067,7 @@ class LocalDownloads(ProgramCase):
 
     ARCHIVE = "/omacom/omarchy/archive/refs/tags/v4.5.0-rc2.tar.gz"
     CODELOAD = "/codeload/v4.5.0-rc2.tar.gz"
-    LATEST = "/api/repos/omacom/omarchy/releases/latest"
-    RELEASES = "/api/repos/omacom/omarchy/releases?per_page=100"
+    TAGS = "/api/repos/omacom/omarchy/git/matching-refs/tags/v"
     NOTES = "/api/repos/omacom/omarchy/releases/tags/v4.5.0-rc2"
 
     def setUp(self):
@@ -1135,8 +1140,22 @@ class LocalDownloads(ProgramCase):
         self.assertEqual([path for path, _ in self.seen], [self.NOTES])
         self.assertEqual((self.cache / "omaupdateimpact/v4.5.0-rc2" / impact.NOTES).read_bytes(), notes)
 
+    def test_notes_not_published_yet_leave_no_file_and_are_asked_for_again(self):
+        self.serve(self.real_archive())
+        code, out, err = self.run_tag("v4.5.0-rc2", "--all")
+        self.assertEqual(code, self.run_tag("--target", str(NEW))[0])
+        self.assertNotIn("Why:", out)
+        self.assertEqual(err, "The release notes for v4.5.0-rc2 aren't published yet, so no finding says why.\n")
+        self.assertFalse((self.cache / "omaupdateimpact/v4.5.0-rc2" / impact.NOTES).exists())
+        self.seen.clear()
+        notes = self.serve_notes()
+        self.assertIn("Why:", self.run_tag("v4.5.0-rc2", "--all")[1])
+        self.assertEqual([path for path, _ in self.seen], [self.NOTES])
+        self.assertEqual((self.cache / "omaupdateimpact/v4.5.0-rc2" / impact.NOTES).read_bytes(), notes)
+
     def test_a_cached_release_isnt_fetched_again(self):
         self.serve(self.real_archive())
+        self.serve_notes()
         first = self.run_tag("v4.5.0-rc2")
         self.seen.clear()
         self.assertEqual(self.run_tag("v4.5.0-rc2"), first)
@@ -1155,16 +1174,16 @@ class LocalDownloads(ProgramCase):
     def test_a_tag_that_isnt_there_exits_2(self):
         self.assert_download_failed(self.run_tag("v4.5.0-rc2"))
 
-    def test_the_drift_watch_reads_the_newest_release_by_version(self):
-        self.routes[self.RELEASES] = (200, {}, json.dumps([{"tag_name": "v4.0.6"}, {"tag_name": "v4.5.0-rc2"}]).encode())
+    def test_the_drift_watch_reads_the_newest_tag_by_version(self):
+        self.routes[self.TAGS] = (200, {}, tag_refs("v4.0.6", "v4.5.0-rc2", "v4.5.0-rc10-beta", "v4.0.0-beta3"))
         self.serve(self.real_archive())
         with contextlib.redirect_stdout(io.StringIO()) as out:
             code = drift_watch.main([])
         self.assertEqual((code, out.getvalue()), (0, "v4.5.0-rc2 fits the parser.\n"))
-        self.assertEqual([path for path, _ in self.seen], [self.RELEASES, self.ARCHIVE, self.CODELOAD])
+        self.assertEqual([path for path, _ in self.seen], [self.TAGS, self.ARCHIVE, self.CODELOAD])
 
     def test_the_drift_watch_finds_a_new_helper_in_a_download(self):
-        self.routes[self.RELEASES] = (200, {}, json.dumps([{"tag_name": "v4.5.0-rc2"}]).encode())
+        self.routes[self.TAGS] = (200, {}, tag_refs("v4.5.0-rc2"))
         self.real_archive()
         with (self.base / "target/default/hypr/helpers.lua").open("a") as helpers:
             helpers.write("\nfunction o.bind_mystery(keys) end\n")
@@ -1174,18 +1193,18 @@ class LocalDownloads(ProgramCase):
         self.assertIn("o.bind_mystery", out.getvalue())
 
     def test_the_drift_watch_fails_when_the_list_has_no_release(self):
-        self.routes[self.RELEASES] = (200, {}, b"[]")
+        self.routes[self.TAGS] = (200, {}, b"[]")
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(drift_watch.main([]), 1)
         self.assertIn("no usable release", out.getvalue())
 
     def test_the_drift_watch_fails_when_the_download_does(self):
-        self.routes[self.RELEASES] = (200, {}, json.dumps([{"tag_name": "v4.5.0-rc2"}]).encode())
+        self.routes[self.TAGS] = (200, {}, tag_refs("v4.5.0-rc2"))
         with self.assertRaises(impact.urllib.error.HTTPError):
             drift_watch.main([])
 
     def test_a_rejected_token_is_named_and_never_printed(self):
-        self.routes[self.LATEST] = (401, {}, b"")
+        self.routes[self.TAGS] = (401, {}, b"")
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional-token"):
             result = self.run_tag()
         self.assert_download_failed(result)
@@ -1200,21 +1219,21 @@ class LocalDownloads(ProgramCase):
 
     def test_a_channel_leads_to_its_release_and_the_token_stays_with_the_api(self):
         self.serve(self.real_archive())
-        self.routes[self.LATEST] = (200, {}, json.dumps({"tag_name": "v4.5.0-rc2"}).encode())
+        self.routes[self.TAGS] = (200, {}, tag_refs("v4.0.6", "v4.5.0-rc2"))
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional-token"):
-            code = self.run_tag()[0]
+            code = self.run_tag("--channel", "rc")[0]
         self.assertEqual(code, 3)
         self.assertEqual(self.seen, [
-            (self.LATEST, "Bearer fictional-token"),
+            (self.TAGS, "Bearer fictional-token"),
             (self.ARCHIVE, None),
             (self.CODELOAD, None),
             (self.NOTES, "Bearer fictional-token"),
         ])
 
     def test_a_redirect_from_the_api_doesnt_carry_the_token(self):
-        self.routes[self.LATEST] = (302, {"Location": "/elsewhere"}, b"")
-        self.routes["/elsewhere"] = (200, {}, json.dumps({"tag_name": "v4.5.0-rc2"}).encode())
+        self.routes[self.TAGS] = (302, {"Location": "/elsewhere"}, b"")
+        self.routes["/elsewhere"] = (200, {}, tag_refs("v4.5.0-rc2"))
         self.serve(self.real_archive())
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional-token"):
-            self.run_tag()
-        self.assertEqual(self.seen[:2], [(self.LATEST, "Bearer fictional-token"), ("/elsewhere", None)])
+            self.run_tag("--channel", "rc")
+        self.assertEqual(self.seen[:2], [(self.TAGS, "Bearer fictional-token"), ("/elsewhere", None)])

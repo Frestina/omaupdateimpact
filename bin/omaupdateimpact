@@ -156,7 +156,7 @@ MOST_RECORDS = 100_000
 # See Downloads in SPEC.md.
 ARCHIVE_DEADLINE = 10 * 60
 ANSWER_DEADLINE = 2 * 60
-# What an API answer may hold. The largest, the list of releases, was 568 KiB on 2026-12-02.
+# What an API answer may hold. The largest, the list of tags, was 30 KiB for 79 tags on 2026-12-05.
 LARGEST_ANSWER = 16 << 20
 # How long a run waits for another to finish with the cache, and how often it looks, in seconds.
 CACHE_WAIT = 15 * 60
@@ -2885,25 +2885,25 @@ def api(path):
     return json.loads(data)
 
 
-def stable_tag():
-    release = api("releases/latest")
-    tag = release.get("tag_name") if isinstance(release, dict) else None
-    if not isinstance(tag, str) or not TAG.fullmatch(tag):
-        raise ValueError("the releases API gave no usable release")
-    return tag
-
-
 def release_tags():
-    """Every release tag, newest version first. The API sorts by date, so a stable patch can top an RC."""
-    releases = api("releases?per_page=100")
-    tags = [r.get("tag_name") for r in releases if isinstance(r, dict)] if isinstance(releases, list) else []
-    return sorted((t for t in tags if isinstance(t, str) and TAG.fullmatch(t)), key=version_key, reverse=True)
+    """Every release tag, newest version first.
+
+    Read from git's tags, all in one answer, not from GitHub's Releases: Omarchy tags
+    and ships a release before it publishes the Release. Tags of any other shape are
+    dropped, and newest goes by version, never by name or the API's order.
+    """
+    refs = api("git/matching-refs/tags/v")
+    if not isinstance(refs, list):
+        # A wrong answer from GitHub, which DOWNLOAD_ERRORS counts as a failed request.
+        raise ValueError("the tags API gave no list of tags")  # noqa: TRY004
+    names = (ref.get("ref") for ref in refs if isinstance(ref, dict))
+    tags = (name.removeprefix("refs/tags/") for name in names if isinstance(name, str) and name.startswith("refs/tags/"))
+    return sorted((tag for tag in tags if TAG.fullmatch(tag)), key=version_key, reverse=True)
 
 
 def channel_tag(channel):
-    if channel == "stable":
-        return stable_tag()
-    if channel != "rc":
+    """The channel's newest tag, and every release tag, so a run with no update asks only once."""
+    if channel not in ("stable", "rc"):
         # omarchy-version-channel prints two words when they disagree.
         mirror, disagree, packages = channel.partition(" / ")
         problem = f"the channel is {channel}, and only stable and rc have tagged releases"
@@ -2911,14 +2911,19 @@ def channel_tag(channel):
             problem = f"the mirror says {mirror} and the packages say {packages}, so no one channel applies"
         raise NoRelease(f"{problem}. Pass a tag, such as omaupdateimpact v4.5.0.")
     tags = release_tags()
-    if not tags:
-        raise ValueError("the releases API gave no usable release")
-    return tags[0]
+    shaped = [tag for tag in tags if channel == "rc" or not is_prerelease(tag)]
+    if not shaped:
+        raise ValueError("the tags API gave no usable release")
+    return shaped[0], tags
 
 
-def newer_releases(version):
-    """The newest release past this version, and the newest stable one if that is an RC."""
-    newer = [tag for tag in release_tags() if version_key(tag) > version_key(version)]
+def newer_releases(version, tags=None):
+    """The newest release past this version, and the newest stable one if that is an RC.
+
+    tags is the list of release tags when the run already has it.
+    """
+    tags = release_tags() if tags is None else tags
+    newer = [tag for tag in tags if version_key(tag) > version_key(version)]
     stable = [tag for tag in newer if not is_prerelease(tag)]
     return list(dict.fromkeys(newer[:1] + stable[:1]))
 
@@ -3137,7 +3142,8 @@ def download(tag, cache, root):
 def fetch_notes(tag, root):
     """Keep a release's notes in its folder. Without them findings give no reason, and nothing else changes.
 
-    A tag with no release has no notes, and that is kept too, so it isn't asked again.
+    Empty notes are kept, so they aren't asked for again. A tag with no release yet
+    keeps no file, as Omarchy publishes the release after the tag, so a later run asks again.
     """
     if (root / NOTES).exists():
         return
@@ -3147,7 +3153,8 @@ def fetch_notes(tag, root):
         except urllib.error.HTTPError as error:
             if error.code != 404:
                 raise
-            release = {}
+            print(f"The release notes for {tag} aren't published yet, so no finding says why.", file=sys.stderr)
+            return
         body = release.get("body") if isinstance(release, dict) else None
         # GitHub gives null for a release without notes.
         if not isinstance(release, dict) or (body is not None and not isinstance(body, str)):
@@ -3199,15 +3206,16 @@ def in_cache(cache, tag):
         return False
 
 
-def no_update(version, tag, channel, cache):
+def no_update(version, tag, channel, cache, tags=None):
     """The release is already installed. Any newer one is on another channel.
 
     Each says whether it is in the cache, so the plugin can say a check of it downloads it first.
+    tags is the list of release tags, when choosing the release already fetched it.
     """
     try:
         newer = [
             {"tag": t, "channel": "rc" if is_prerelease(t) else "stable", "cached": in_cache(cache, t)}
-            for t in newer_releases(version)
+            for t in newer_releases(version, tags)
         ]
     except DOWNLOAD_ERRORS as error:
         reason = f" {error}" if isinstance(error, (RateLimited, TokenRejected)) else ""
@@ -3373,8 +3381,15 @@ def print_report(document, everything):
 
 
 def print_no_update(document):
-    already = described(document["target"], document["channel"])
-    print(f"Omarchy {document['installed']} is already {already}. There is no update.")
+    target, channel = document["target"], document["channel"]
+    installed, wanted = version_key(document["installed"]), version_key(target["name"])
+    if installed and wanted and installed > wanted:
+        print(
+            f"Omarchy {document['installed']} is newer than {target['name']}, "
+            f"the newest on the {channel} channel. There is no update."
+        )
+    else:
+        print(f"Omarchy {document['installed']} is already {described(target, channel)}. There is no update.")
     if document["newerProblem"]:
         print(document["newerProblem"])
     for release in document["newer"] or []:
@@ -3452,17 +3467,22 @@ def check(options, held):
     channel = options.channel or installed_channel(version)
     target = options.target
     tag = options.tag
+    tags = None
     if target is None:
         cache = Path(os.environ.get("XDG_CACHE_HOME") or options.home / ".cache") / "omaupdateimpact"
         try:
-            tag = tag or channel_tag(channel)
+            if not tag:
+                tag, tags = channel_tag(channel)
             installed, wanted = version_key(version), version_key(tag)
-            if own_tree and installed and installed == wanted:
+            # Past the channel's target, the channel delivers nothing until it catches up.
+            # A tag argument is a choice, so it is always compared.
+            ahead = options.tag is None and installed and installed > wanted
+            if own_tree and installed and (installed == wanted or ahead):
                 if options.ack:
                     raise NotReviewable("there is no update, so there is nothing to review.")
                 if options.unack:
                     raise NoReview("there is no update, so there is no review to take back.")
-                return no_update(version, tag, channel, cache)
+                return no_update(version, tag, channel, cache, tags)
             target = fetch_release(tag, cache, held)
             fetch_notes(tag, target)
         except DOWNLOAD_ERRORS as error:

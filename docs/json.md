@@ -21,7 +21,7 @@ change, so ignore keys you don't know.
 | `result` | Exit | Meaning |
 | --- | --- | --- |
 | `clear` | 0 | Every check ran and nothing needs attention. |
-| `noUpdate` | 0 | The release is already installed. Nothing was compared. |
+| `noUpdate` | 0 | The release is already installed, or what's installed is newer than the channel's newest. Nothing was compared. |
 | `attention` | 1 | Something needs attention, that you haven't reviewed. |
 | `failed` | 2 | No verdict: bad usage, a failed download, an unusable tree, a release too large or too slow to download or read, or a crash. |
 | `incomplete` | 3 | Nothing needs attention, but at least one check couldn't run in full. |
@@ -283,14 +283,15 @@ This report is from small fictional trees:
 ## No update
 
 `noUpdate` has `installed`, `channel` and `target`, as a report does, and no checks
-or findings.
+or findings. When what's installed is newer than the channel's newest release,
+`target` is that release, older than `installed`.
 
 | Key | Value |
 | --- | --- |
 | `newer` | Newer releases on other channels, each with its `tag`, `channel` and `cached`. `[]` when there are none. |
 | `newerProblem` | Why `newer` is `null`, or `null`. |
 
-`newer` is `null` when the list of releases couldn't be fetched. That still exits 0,
+`newer` is `null` when the list of tags couldn't be fetched. That still exits 0,
 as there is no update.
 
 `cached` is `true` when the release is already in the cache, so checking it would

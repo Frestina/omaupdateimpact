@@ -2958,6 +2958,11 @@ def refused(code, **headers):
     return HTTPError("https://github.invalid/", code, "Refused", message, io.BytesIO())
 
 
+def tag_refs(*tags):
+    """GitHub's answer to git/matching-refs/tags/v: one ref for each tag, in the order given."""
+    return json.dumps([{"ref": f"refs/tags/{tag}", "object": {"type": "commit"}} for tag in tags]).encode()
+
+
 class ProgramCase(unittest.TestCase):
     """Runs main() on small fictional trees."""
 
@@ -3008,13 +3013,11 @@ class ProgramCase(unittest.TestCase):
         return output.getvalue()
 
     def download(self, *responses, args=("v1.2.3",), notes=None, packages=frozenset()):
-        """Run with each network request answered by the next response, and the notes by notes or a 404."""
+        """Run with each network request answered by the next response, and the notes by notes, null without."""
         answers = iter(responses)
 
         def answer(request, timeout):
             if "/releases/tags/" in request.full_url:
-                if notes is None:
-                    raise refused(404)
                 return io.BytesIO(json.dumps({"body": notes}).encode())
             response = next(answers)
             if isinstance(response, BaseException):
@@ -3314,8 +3317,8 @@ class Json(ProgramCase):
         self.assertEqual(err, "Couldn't download the release: no network\n")
 
     def test_no_answer_from_github_is_unreachable(self):
-        # Whatever the request: the list of releases, then the archive.
-        listed = b'[{"tag_name": "v1.2.3"}]'
+        # Whatever the request: the list of tags, then the archive.
+        listed = tag_refs("v1.2.3")
         failures = {
             "a name that doesn't resolve": (URLError(socket.gaierror(-3, "Temporary failure in name resolution")),),
             "a connection refused": (URLError(ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")),),
@@ -3645,13 +3648,33 @@ class Notes(ProgramCase):
         ])
         self.assertEqual(self.kept.read_text(), "notes")
 
-    def test_a_tag_with_no_release_or_no_notes_keeps_empty_notes(self):
-        for notes in (lambda: refused(404), lambda: io.BytesIO(b'{"body": null}'), lambda: io.BytesIO(b"{}")):
+    def test_a_release_with_no_notes_keeps_empty_notes(self):
+        for notes in (b'{"body": null}', b'{"body": ""}', b"{}"):
             with self.subTest(notes=notes):
                 shutil.rmtree(self.cache, ignore_errors=True)
-                code, _, err = self.answered(notes())
+                code, _, err = self.answered(io.BytesIO(notes))
                 self.assertEqual((code, err), (1, ""))
                 self.assertEqual(self.kept.read_text(), "")
+
+    def test_a_tag_with_no_release_yet_keeps_no_notes_and_says_so(self):
+        # Omarchy tags and ships a release before it publishes the Release, so its notes come later.
+        document = json.loads(self.download("--json")[1])
+        shutil.rmtree(self.cache)
+        code, out, err = self.answered(refused(404), "--json")
+        self.assertEqual((code, json.loads(out)), (1, document))
+        self.assertEqual(err, "The release notes for v1.2.3 aren't published yet, so no finding says why.\n")
+        self.assertFalse(self.kept.exists())
+        # The next run asks again, and keeps them once they are published.
+        notes = change("Retire Fictional Editor", 109)
+        with mock.patch.object(impact.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps({"body": notes}).encode())) as urlopen, \
+                mock.patch.object(impact, "installed_packages", return_value=self.INSTALLED):
+            code, out, err = self.run_main("v1.2.3")
+        self.assertEqual([call.args[0].full_url for call in urlopen.call_args_list], [
+            "https://api.github.com/repos/omacom/omarchy/releases/tags/v1.2.3",
+        ])
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("Why: Retire Fictional Editor (#109).", out)
+        self.assertEqual(self.kept.read_bytes(), notes.encode())
 
     def test_notes_that_cant_be_fetched_change_nothing_but_the_reasons(self):
         document = json.loads(self.download("--json", notes=change("Retire Fictional Editor", 109))[1])
@@ -4206,16 +4229,26 @@ class Tags(ProgramCase):
         self.assertIn("isn't a release tag", err)
 
     def test_a_bad_tag_from_the_api_is_never_a_cache_path(self):
-        for body in (b'{"tag_name": "../../x"}', b'{"tag_name": "v1.2.3/../.."}'):
-            with self.subTest(body=body):
-                self.assert_download_failed(self.download(io.BytesIO(body), args=("--channel", "stable")))
+        for channel in ("stable", "rc"):
+            for body in (tag_refs("../../x"), tag_refs("v1.2.3/../.."), b'[{"ref": "refs/tags/../../x"}]'):
+                with self.subTest(channel=channel, body=body):
+                    self.assert_download_failed(self.download(io.BytesIO(body), args=("--channel", channel)))
         self.assertFalse((self.base / "x").exists())
 
     def test_the_listing_skips_tags_of_another_shape(self):
-        listing = io.BytesIO(b'[{"tag_name": "v9.9.9/x"}, {"tag_name": "9.9.9"}, {"tag_name": "v1.2.3"}]')
-        code, out, _ = self.download(listing, io.BytesIO(self.archive()), args=("--channel", "rc"))
-        self.assertEqual(code, 0)
-        self.assertIn("-> v1.2.3 ", out)
+        # Omarchy has tagged v4.0.0-beta3, and nothing but refs/tags/ names a tag.
+        others = [
+            {"ref": "refs/tags/v9.9.9/x"}, {"ref": "refs/tags/9.9.9"}, {"ref": "refs/tags/v9.9.9-beta3"},
+            {"ref": "refs/tags/v9.9"}, {"ref": "refs/tags/v9.9.9.9"}, {"ref": "refs/heads/v9.9.9"}, {"ref": "v9.9.9"},
+            {"ref": "refs/tags/v1.2.3"},
+        ]
+        for channel in ("stable", "rc"):
+            with self.subTest(channel=channel):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                listing = io.BytesIO(json.dumps(others).encode())
+                code, out, _ = self.download(listing, io.BytesIO(self.archive()), args=("--channel", channel))
+                self.assertEqual(code, 0)
+                self.assertIn("-> v1.2.3 ", out)
 
 
 class Cache(ProgramCase):
@@ -4342,7 +4375,7 @@ class SharedCache(ProgramCase):
 
     def answer(self, request, timeout):
         if "/releases/tags/" in request.full_url:
-            raise refused(404)
+            return io.BytesIO(b'{"body": null}')
         self.archives.append(request.full_url)
         if len(self.archives) > 1:
             self.second.set()
@@ -5112,7 +5145,7 @@ class Deadlines(ProgramCase):
     """Every request to GitHub has a deadline, on a real socket here, so a blocked read is real. See 047."""
 
     ARCHIVE = "/omacom/omarchy/archive/refs/tags/v1.2.3.tar.gz"
-    LATEST = "/api/repos/omacom/omarchy/releases/latest"
+    TAGS = "/api/repos/omacom/omarchy/git/matching-refs/tags/v"
     NOTES = "/api/repos/omacom/omarchy/releases/tags/v1.2.3"
 
     def setUp(self):
@@ -5126,6 +5159,7 @@ class Deadlines(ProgramCase):
         # First, so no handler is still waiting when the server shuts down.
         self.addCleanup(server.over.set)
         self.routes = server.routes
+        self.serve(self.NOTES, b'{"body": null}')
         here = f"http://127.0.0.1:{server.server_port}"
         urlopen = impact.urllib.request.urlopen
 
@@ -5236,25 +5270,25 @@ class Deadlines(ProgramCase):
         self.assert_too_long(self.run_main("v1.2.3", "--unack", found))
         self.assertEqual(self.reviews(), before)
 
-    def latest(self):
-        return json.dumps({"tag_name": "v1.2.3"}).encode()
+    def listing(self):
+        return tag_refs("v1.2.3")
 
     def test_an_answer_past_its_deadline_fails_choosing_the_release(self):
-        self.serve(self.LATEST, self.latest(), pause=600, first=2)
+        self.serve(self.TAGS, self.listing(), pause=600, first=2)
         (code, out, err), took = self.timed("--channel", "stable")
         self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, "Couldn't download the release: GitHub's answer to releases/latest took more than 1 second\n")
+        self.assertEqual(err, "Couldn't download the release: GitHub's answer to git/matching-refs/tags/v took more than 1 second\n")
         self.assertLess(took, 5)
 
     def test_an_answer_that_trickles_stops_at_its_deadline(self):
-        self.serve(self.LATEST, self.latest(), pause=0.2)
+        self.serve(self.TAGS, self.listing(), pause=0.2)
         (code, _, err), took = self.timed("--channel", "stable")
         self.assertEqual(code, 2)
         self.assertIn("took more than 1 second", err)
         self.assertLess(took, 5)
 
     def test_an_answer_within_its_deadline_is_read(self):
-        self.serve(self.LATEST, self.latest(), pause=0.1, first=len(self.latest()) - 4)
+        self.serve(self.TAGS, self.listing(), pause=0.1, first=len(self.listing()) - 4)
         self.serve(self.ARCHIVE, self.archive())
         code, _, err = self.run_main("--channel", "stable")
         self.assertEqual((code, err), (1, ""))
@@ -5272,18 +5306,18 @@ class Deadlines(ProgramCase):
         self.assertLess(took, 5)
 
     def test_an_answer_at_its_size_is_read(self):
-        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(self.latest())))
-        self.serve(self.LATEST, self.latest())
+        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(self.listing())))
+        self.serve(self.TAGS, self.listing())
         self.serve(self.ARCHIVE, self.archive())
         self.assertEqual(self.run_main("--channel", "stable")[:1], (1,))
 
     def test_an_answer_past_its_size_fails_choosing_the_release(self):
-        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(self.latest()) - 1))
-        self.serve(self.LATEST, self.latest())
+        self.enterContext(mock.patch.object(impact, "LARGEST_ANSWER", len(self.listing()) - 1))
+        self.serve(self.TAGS, self.listing())
         code, out, err = self.run_main("--channel", "stable", "--json")
         self.assertEqual(code, 2)
-        many = impact.size(len(self.latest()) - 1)
-        reason = f"Couldn't download the release: GitHub's answer to releases/latest passed {many}"
+        many = impact.size(len(self.listing()) - 1)
+        reason = f"Couldn't download the release: GitHub's answer to git/matching-refs/tags/v passed {many}"
         self.assertEqual(json.loads(out), impact.failure(reason))
         self.assertEqual(err, reason + "\n")
 
@@ -5411,7 +5445,7 @@ class RateLimits(ProgramCase):
 class Tokens(ProgramCase):
     def requests(self, *args):
         """What was sent for a stable run: the API request, the archive request, then the notes request."""
-        answers = [io.BytesIO(b'{"tag_name": "v1.2.3"}'), io.BytesIO(self.archive()), io.BytesIO(b'{"body": ""}')]
+        answers = [io.BytesIO(tag_refs("v1.2.3")), io.BytesIO(self.archive()), io.BytesIO(b'{"body": ""}')]
         with mock.patch.object(impact.urllib.request, "urlopen", side_effect=answers) as urlopen, \
                 mock.patch.object(impact, "installed_packages", return_value=set()):
             self.assertEqual(self.run_main("--channel", "stable")[0], 0)
@@ -5472,33 +5506,36 @@ class Tokens(ProgramCase):
         self.assertFalse(followed.has_header("Authorization"))
 
 
-class ReleasesApi(ProgramCase):
+class TagsApi(ProgramCase):
     def test_the_newest_tag_is_downloaded(self):
-        api, archive = io.BytesIO(b'[{"tag_name": "v1.2.3"}]'), io.BytesIO(self.archive())
-        self.assertEqual(self.download(api, archive, args=("--channel", "rc"))[0], 0)
+        for channel in ("stable", "rc"):
+            with self.subTest(channel=channel):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                api, archive = io.BytesIO(tag_refs("v1.2.3")), io.BytesIO(self.archive())
+                self.assertEqual(self.download(api, archive, args=("--channel", channel))[0], 0)
 
     def test_bad_answers_exit_2(self):
-        bodies = {
-            "rc": (b"", b"not json", b"\xff", b"[]", b"{}", b"[1]", b"[{}]", b'[{"tag_name": null}]', b'[{"tag_name": "x"}]'),
-            "stable": (b"", b"not json", b"\xff", b"[]", b"[1]", b"{}", b'{"tag_name": null}', b'{"tag_name": 1}'),
-        }
+        bad = (
+            b"", b"not json", b"\xff", b"[]", b"{}", b'{"message": "Not Found"}', b"[1]", b"[{}]",
+            b'[{"ref": null}]', b'[{"ref": 1}]', tag_refs("x"), b'[{"ref": "v1.2.3"}]',
+        )
+        bodies = {"rc": bad, "stable": (*bad, tag_refs("v1.2.3-rc1"))}
         for channel, answers in bodies.items():
             for body in answers:
                 with self.subTest(channel=channel, body=body):
                     self.assert_download_failed(self.download(io.BytesIO(body), args=("--channel", channel)))
 
 
-def releases(*tags):
-    return json.dumps([{"tag_name": tag} for tag in tags]).encode()
-
-
 class Channels(ProgramCase):
-    """Fictional releases: stable is v1.2.3, and v2.0.0-rc2 is the newest of all."""
+    """Fictional tags: stable is v1.2.3, and v2.0.0-rc2 is the newest of all.
+
+    GitHub's Releases stop at v1.2.2, as Omarchy publishes a Release after it tags and
+    ships. The command never asks for them, and a test that picks a newer tag shows it.
+    """
 
     def setUp(self):
         super().setUp()
-        self.latest = b'{"tag_name": "v1.2.3"}'
-        self.listing = releases("v2.0.0-rc2", "v2.0.0-rc1", "v1.2.3", "v1.2.2")
+        self.listing = tag_refs("v2.0.0-rc2", "v2.0.0-rc1", "v1.2.3", "v1.2.2")
         self.listing_error = None
 
     def stub(self, version, channel):
@@ -5518,12 +5555,16 @@ class Channels(ProgramCase):
     def answer(self, request, *args, **kwargs):
         url = request.full_url
         self.urls.append(url)
-        if url.endswith("/releases/latest"):
-            return io.BytesIO(self.latest)
-        if "/releases?" in url:
+        if url.endswith("/git/matching-refs/tags/v"):
             if self.listing_error:
                 raise self.listing_error
             return io.BytesIO(self.listing)
+        if url.endswith("/releases/latest"):
+            return io.BytesIO(b'{"tag_name": "v1.2.2"}')
+        if "/releases?" in url:
+            return io.BytesIO(b'[{"tag_name": "v1.2.2"}]')
+        if url.endswith("/releases/tags/v1.2.2"):
+            return io.BytesIO(b'{"body": null}')
         if "/releases/tags/" in url:
             raise refused(404)
         return io.BytesIO(self.archive())
@@ -5542,13 +5583,54 @@ class Channels(ProgramCase):
         archives = [url for url in self.urls if "/archive/" in url]
         self.assertTrue(archives[-1].endswith(f"/archive/refs/tags/{tag}.tar.gz"), self.urls)
 
-    def test_stable_takes_the_latest_stable_release(self):
+    def test_stable_takes_the_newest_stable_tag(self):
         self.on_channel("stable")
         code, out, _ = self.fetch()
         self.assertEqual(code, 0)
-        self.assertTrue(self.urls[0].endswith("/releases/latest"))
+        self.assertEqual(self.urls[0], "https://api.github.com/repos/omacom/omarchy/git/matching-refs/tags/v")
         self.assert_downloaded("v1.2.3")
         self.assertIn("-> v1.2.3 (stable channel, not a prerelease).", out.splitlines()[0])
+
+    def test_stable_takes_a_tag_with_no_release_yet(self):
+        # Issue 4: v4.6.0 was tagged and shipped while releases/latest still named v4.5.0.
+        self.on_channel("stable", version="1.2.2-1")
+        code, out, err = self.fetch()
+        self.assertEqual(code, 0)
+        self.assert_downloaded("v1.2.3")
+        self.assertIn("-> v1.2.3 (stable channel, not a prerelease).", out.splitlines()[0])
+        self.assertEqual(err, "The release notes for v1.2.3 aren't published yet, so no finding says why.\n")
+
+    def test_rc_takes_a_final_tag_with_no_release_over_its_candidates(self):
+        self.on_channel("rc", version="2.0.0rc2-1")
+        self.listing = tag_refs("v2.0.0-rc2", "v2.0.0-rc1", "v2.0.0", "v1.2.3")
+        self.fetch()
+        self.assert_downloaded("v2.0.0")
+
+    def test_newest_goes_by_number_not_by_name(self):
+        self.listing = tag_refs("v1.9.0", "v1.10.0-rc1", "v1.10.0", "v1.2.2", "v1.9.1-rc1")
+        for channel in ("stable", "rc"):
+            with self.subTest(channel=channel):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                self.on_channel(channel)
+                self.fetch()
+                self.assert_downloaded("v1.10.0")
+
+    def test_stable_takes_a_patch_below_the_next_versions_candidates(self):
+        # Whatever the order GitHub gives, so whatever the date.
+        self.on_channel("stable")
+        for listing in (("v2.0.0-rc2", "v1.2.4", "v1.2.3"), ("v1.2.4", "v2.0.0-rc2", "v1.2.3"), ("v1.2.3", "v2.0.0-rc2", "v1.2.4")):
+            with self.subTest(listing=listing):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                self.listing = tag_refs(*listing)
+                self.fetch()
+                self.assert_downloaded("v1.2.4")
+
+    def test_a_channel_with_no_tag_of_its_shape_exits_2(self):
+        self.on_channel("stable")
+        self.listing = tag_refs("v2.0.0-rc2", "v2.0.0-beta1")
+        code, out, err = self.fetch()
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err, "Couldn't download the release: the tags API gave no usable release\n")
 
     def test_rc_takes_the_newest_release(self):
         self.on_channel("rc")
@@ -5559,13 +5641,13 @@ class Channels(ProgramCase):
 
     def test_rc_goes_by_version_when_a_stable_patch_comes_later(self):
         self.on_channel("rc")
-        self.listing = releases("v1.2.4", "v2.0.0-rc2", "v1.2.3")
+        self.listing = tag_refs("v1.2.4", "v2.0.0-rc2", "v1.2.3")
         self.fetch()
         self.assert_downloaded("v2.0.0-rc2")
 
     def test_rc_takes_the_final_release_over_its_candidates(self):
         self.on_channel("rc")
-        self.listing = releases("v2.0.0-rc2", "v2.0.0", "v2.0.0-rc1")
+        self.listing = tag_refs("v2.0.0-rc2", "v2.0.0", "v2.0.0-rc1")
         self.fetch()
         self.assert_downloaded("v2.0.0")
 
@@ -5641,10 +5723,27 @@ class Channels(ProgramCase):
         self.assertEqual(lines[0], "Omarchy 1.2.3-1 is already v1.2.3 (stable channel, not a prerelease). There is no update.")
         self.assertEqual(lines[1:], ["Newer on the rc channel: v2.0.0-rc2. To check it: omaupdateimpact v2.0.0-rc2"])
 
-    def test_up_to_date_downloads_nothing(self):
+    def test_up_to_date_names_a_newer_tag_with_no_release(self):
+        self.on_channel("stable", version="1.2.3-1")
+        self.listing = tag_refs("v1.2.3", "v1.3.0-rc1", "v1.2.2")
+        code, out, err = self.fetch(own_tree=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[1:], ["Newer on the rc channel: v1.3.0-rc1. To check it: omaupdateimpact v1.3.0-rc1"])
+
+    def test_up_to_date_with_a_listing_that_isnt_a_list_says_newer_is_unknown(self):
+        self.on_channel("stable", version="1.2.3-1")
+        code, out, _ = self.fetch("v1.2.3", "--json", own_tree=True)
+        self.assertEqual(json.loads(out)["newer"], [{"tag": "v2.0.0-rc2", "channel": "rc", "cached": False}])
+        self.listing = b'{"message": "Not Found"}'
+        code, out, _ = self.fetch("v1.2.3", "--json", own_tree=True)
+        document = json.loads(out)
+        self.assertEqual((code, document["newer"]), (0, None))
+        self.assertEqual(document["newerProblem"], "Couldn't check for newer releases on other channels.")
+
+    def test_up_to_date_downloads_nothing_and_asks_once(self):
         self.on_channel("stable", version="1.2.3-1")
         self.fetch(own_tree=True)
-        self.assertFalse(any("/archive/" in url for url in self.urls))
+        self.assertEqual(self.urls, ["https://api.github.com/repos/omacom/omarchy/git/matching-refs/tags/v"])
         self.assertFalse(self.cache.exists())
 
     def test_up_to_date_on_the_newest_release_names_nothing_else(self):
@@ -5656,9 +5755,69 @@ class Channels(ProgramCase):
             ["Omarchy 2.0.0rc2-1 is already v2.0.0-rc2 (rc channel, prerelease). There is no update."],
         )
 
+    def test_installed_newer_than_the_stable_target_is_no_update(self):
+        # 0.3.10 on 4.6.0-1 compared it with v4.5.0 backwards: 147 deleted commands, exit 3.
+        self.on_channel("stable", version="1.3.0-1")
+        code, out, err = self.fetch(own_tree=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(), [
+            "Omarchy 1.3.0-1 is newer than v1.2.3, the newest on the stable channel. There is no update.",
+            "Newer on the rc channel: v2.0.0-rc2. To check it: omaupdateimpact v2.0.0-rc2",
+        ])
+        self.assertEqual(self.urls, ["https://api.github.com/repos/omacom/omarchy/git/matching-refs/tags/v"])
+        self.assertFalse(self.cache.exists())
+
+    def test_installed_newer_than_the_rc_target_is_no_update(self):
+        self.on_channel("rc", version="2.0.0-1")
+        code, out, err = self.fetch(own_tree=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.splitlines(),
+            ["Omarchy 2.0.0-1 is newer than v2.0.0-rc2, the newest on the rc channel. There is no update."],
+        )
+        self.assertFalse(any("/archive/" in url for url in self.urls))
+
+    def test_installed_newer_than_the_target_is_a_no_update_document(self):
+        self.on_channel("stable", version="1.3.0-1")
+        code, out, err = self.fetch("--json", own_tree=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {
+            "schemaVersion": 1,
+            "result": "noUpdate",
+            "installed": "1.3.0-1",
+            "channel": "stable",
+            "target": {"name": "v1.2.3", "prerelease": False},
+            "newer": [{"tag": "v2.0.0-rc2", "channel": "rc", "cached": False}],
+            "newerProblem": None,
+        })
+
+    def test_a_tag_older_than_what_is_installed_is_still_compared(self):
+        self.on_channel("stable", version="1.3.0-1")
+        code, out, _ = self.fetch("v1.2.3", own_tree=True)
+        self.assertEqual(code, 0)
+        self.assert_downloaded("v1.2.3")
+        self.assertIn("Omarchy 1.3.0-1 -> v1.2.3 (stable channel, not a prerelease).", out.splitlines()[0])
+
+    def test_a_tree_given_by_hand_is_compared_even_when_it_is_older(self):
+        self.on_channel("stable", version="1.3.0-1")
+        code, out, _ = self.fetch()
+        self.assertEqual(code, 0)
+        self.assert_downloaded("v1.2.3")
+        self.assertNotIn("no update", out)
+
+    def test_a_dev_or_unknown_version_with_no_tag_is_still_checked(self):
+        for version in ('echo "dev (abc1234)"', "exit 1"):
+            with self.subTest(version=version):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                self.stub(version, 'echo "stable"')
+                code, out, _ = self.fetch("--channel", "stable", own_tree=True)
+                self.assertEqual(code, 0)
+                self.assert_downloaded("v1.2.3")
+                self.assertNotIn("There is no update", out)
+
     def test_up_to_date_on_rc_ignores_an_older_stable_patch(self):
         self.on_channel("rc", version="2.0.0rc2-1")
-        self.listing = releases("v1.2.4", "v2.0.0-rc2")
+        self.listing = tag_refs("v1.2.4", "v2.0.0-rc2")
         self.assertEqual(len(self.fetch(own_tree=True)[1].splitlines()), 1)
 
     def test_an_explicit_tag_that_is_installed_names_both_newer_releases(self):
@@ -5675,7 +5834,7 @@ class Channels(ProgramCase):
 
     def test_a_newer_stable_release_is_named_once(self):
         self.on_channel("stable", version="1.2.2-1")
-        self.listing = releases("v1.2.3", "v1.2.2")
+        self.listing = tag_refs("v1.2.3", "v1.2.2")
         out = self.fetch("v1.2.2", own_tree=True)[1]
         self.assertEqual(out.splitlines()[1:], ["Newer on the stable channel: v1.2.3. To check it: omaupdateimpact v1.2.3"])
 
@@ -5690,21 +5849,28 @@ class Channels(ProgramCase):
 
     def test_a_candidate_a_final_release_replaced_is_not_named(self):
         self.on_channel("stable", version="1.2.2-1")
-        self.listing = releases("v1.2.3", "v1.2.3-rc1", "v1.2.2")
+        self.listing = tag_refs("v1.2.3", "v1.2.3-rc1", "v1.2.2")
         out = self.fetch("v1.2.2", own_tree=True)[1]
         self.assertNotIn("rc1", out)
 
     def test_up_to_date_still_exits_0_when_the_listing_fails_and_says_so(self):
         self.on_channel("stable", version="1.2.3-1")
         self.listing_error = OSError("no network")
-        code, out, _ = self.fetch(own_tree=True)
+        code, out, _ = self.fetch("v1.2.3", own_tree=True)
         self.assertEqual(code, 0)
         self.assertIn("Couldn't check for newer releases", out)
+
+    def test_a_listing_that_fails_without_a_tag_exits_2(self):
+        # The same list chooses the release, so with no tag there is nothing to compare.
+        self.on_channel("stable", version="1.2.3-1")
+        self.listing_error = OSError("no network")
+        code, out, err = self.fetch(own_tree=True)
+        self.assertEqual((code, out, err), (2, "", "Couldn't download the release: no network\n"))
 
     def test_up_to_date_names_the_rate_limit_when_that_stopped_the_listing(self):
         self.on_channel("stable", version="1.2.3-1")
         self.listing_error = refused(403, x_ratelimit_remaining="0")
-        code, out, _ = self.fetch(own_tree=True)
+        code, out, _ = self.fetch("v1.2.3", own_tree=True)
         self.assertEqual(code, 0)
         self.assertIn("Couldn't check for newer releases on other channels. GitHub's rate limit", out)
 
@@ -5712,7 +5878,7 @@ class Channels(ProgramCase):
         self.on_channel("stable", version="1.2.3-1")
         self.listing_error = refused(401)
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional"):
-            code, out, _ = self.fetch(own_tree=True)
+            code, out, _ = self.fetch("v1.2.3", own_tree=True)
         self.assertEqual(code, 0)
         self.assertIn("Couldn't check for newer releases on other channels. GitHub rejected GITHUB_TOKEN.", out)
         self.assertNotIn("fictional", out)
@@ -5760,7 +5926,7 @@ class Channels(ProgramCase):
     def test_up_to_date_with_no_listing_says_newer_is_unknown_and_why(self):
         self.on_channel("stable", version="1.2.3-1")
         self.listing_error = refused(403, x_ratelimit_remaining="0")
-        code, out, _ = self.fetch("--json", own_tree=True)
+        code, out, _ = self.fetch("v1.2.3", "--json", own_tree=True)
         document = json.loads(out)
         self.assertEqual((code, document["result"], document["newer"]), (0, "noUpdate", None))
         self.assertTrue(document["newerProblem"].startswith(

@@ -56,6 +56,19 @@ Paths already ruled out are not here; they are under
   nothing is copied, and the panel says "Couldn't copy" with the reason. Worth a
   cap, such as leaving out the notes, if a real report comes near it.
 
+- **What v4.6.0's report left open.** A run on 4.5.0-3, stable, with an empty home
+  (so every migration counted as pending) picked v4.6.0 on 2026-12-05, exit 1, and
+  the drift watch found it fits the parser. Worth a look, each with its own ticket:
+  - The Quake console's `SUPER + GRAVE` shows as moving to `SUPER + CODE:49`. Keycode
+    49 is the grave key on common layouts, so this may be the same key spelled
+    another way, a false "moves".
+  - One limit reads "The computed key key isn't the same in both versions": the
+    computed key there is a bare variable named `key`.
+  - Removals it couldn't read: 1785351479, 1794330979 and 1795805414, and
+    `bin/omarchy-models-warmup` called from 1794931275 and 1796064502.
+  - Writes it couldn't place: 1795441383 line 109 and 1795961905 line 16, beside
+    the known 1791470456 and 1791723398 below.
+
 - **Writes made by release commands.** The edits check reads only the migration, so
   `omarchy-bar put`, `omarchy-mise-install` or `mise settings unset` editing your
   files isn't seen. The packages check already follows `bin` commands; the same walk
@@ -91,11 +104,6 @@ Paths already ruled out are not here; they are under
   it's set, and this tool always reads `~/.local/state/omarchy/migrations`. Someone
   who sets it gets every migration counted as pending, so removals can be false but
   none are missed. Waits for a real report.
-- **The stable target goes by GitHub's prerelease flag.** `releases/latest` skips
-  releases flagged as prereleases, while the spec says the tag decides. All 71
-  releases agreed on 2026-11-02, and a mismatch still shows as "prerelease" in the
-  report. Say in the spec that stable goes by GitHub's latest release, or check the
-  tag.
 - **The README's exit 3 says "couldn't run".** The spec says "couldn't run in full",
   and a check that ran in part also gives 3. A one-line fix with the next README
   change.
@@ -118,9 +126,6 @@ Paths already ruled out are not here; they are under
 - **The first line shows this machine's version, even with `--root`.** Pointing
   `--root` at another tree still prints what `omarchy-version` says. Only people
   testing the tool use it that way, so it waits for a real report.
-- **Installed newer than the target.** Someone who moves from rc to stable has a
-  version past the latest stable. The report treats that as an update, though
-  nothing would be delivered until stable catches up. Waits for a real report.
 - **`qmllint` output that stops parsing with exit 0.** A format change would read
   as no warnings, the same as a clean plugin. A non-zero exit is caught, and exit 0
   can't be told from Info lines alone without knowing the new format. The real

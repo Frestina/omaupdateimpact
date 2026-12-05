@@ -184,9 +184,15 @@ omaupdateimpact --json          # one JSON document, for scripts: see docs/json.
 
 ![A terminal running omaupdateimpact on a made-up machine](docs/demo.svg)
 
-If you already have that release, it says so, names any newer release on another
-channel, and exits 0. The `edge` and `dev` channels have no tagged releases, so
-those need a tag.
+A release counts as soon as Omarchy tags it, as Omarchy ships a release before it
+publishes the GitHub Release. Until then the release has no notes, so findings
+don't say why, and a later run asks for them again.
+
+If you already have that release, or one newer than your channel's newest, as after
+moving from rc to stable, it says so, names any newer release on another channel,
+and exits 0. If the list of tags can't be fetched, it says so and still exits 0. A
+release you name is always compared, even an older one. The `edge` and `dev`
+channels have no tagged releases, so those need a tag.
 
 The release and its notes are downloaded to `~/.cache/omaupdateimpact`. Two releases
 stay there and older ones are removed. A download is at most 1 GiB, and unpacks to
@@ -309,7 +315,7 @@ It reads your config, so here is what it does with it.
 - **Nothing from a release runs.** Release files are read as text. A migration is
   split into shell tokens, never run. Key bindings are read without running Lua.
 - **Nothing about you leaves the machine.** It makes GET requests to GitHub for the
-  list of releases, the archive of a release and its notes. There is no telemetry, and the
+  list of tags, the archive of a release and its notes. There is no telemetry, and the
   report stays in your terminal. "Copy for agent" in the panel puts a finding on
   your clipboard, only when you click it, and starts nothing. What happens when you
   paste it into an agent is up to you and the agent.

@@ -1,4 +1,4 @@
-"""The drift watch: fail when Omarchy's newest release, RCs included, stops fitting the parser.
+"""The drift watch: fail when Omarchy's newest tag, RCs included, stops fitting the parser.
 
 Run it from the repo with python3 -m tests.drift_watch. --target reads an unpacked
 release instead of downloading. Nothing from a release runs: its files are only
@@ -39,7 +39,7 @@ def main(argv=None):
         return report(options.target.name, problems(options.target))
     tags = impact.release_tags()
     if not tags:
-        return report("The releases list", ["it holds no usable release."])
+        return report("The list of tags", ["it holds no usable release."])
     with tempfile.TemporaryDirectory() as cache, contextlib.ExitStack() as held:
         return report(tags[0], problems(impact.fetch_release(tags[0], Path(cache), held)))
 

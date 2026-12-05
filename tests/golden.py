@@ -21,7 +21,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from tests.test_omaupdateimpact import impact
+from tests.test_omaupdateimpact import impact, tag_refs
 
 ROOT = Path(__file__).parent.parent
 GOLDEN = ROOT / "tests/fixtures/json"
@@ -58,7 +58,7 @@ HOME = {
 }
 DOCUMENTED = ("report", "no-update", "failed")
 PLACE = "/fictional"
-RELEASES = [{"tag_name": "v1.4.0-rc1"}, {"tag_name": "v1.3.0"}, {"tag_name": "v1.2.3"}]
+TAGS = ["v1.2.3", "v1.3.0", "v1.4.0-rc1"]
 
 
 def write(root, files):
@@ -74,10 +74,10 @@ def stub(folder, name, body):
 
 
 def github(request, timeout):
-    """The fictional releases: v1.3.0 is the latest stable, and v1.4.0-rc1 the newest of all."""
-    if request.full_url.endswith("/releases/latest"):
-        return io.BytesIO(json.dumps(RELEASES[1]).encode())
-    return io.BytesIO(json.dumps(RELEASES).encode())
+    """The fictional tags: v1.3.0 is the newest stable, and v1.4.0-rc1 the newest of all."""
+    if not request.full_url.endswith("/git/matching-refs/tags/v"):
+        raise AssertionError(f"the golden files ask GitHub for nothing else: {request.full_url}")
+    return io.BytesIO(tag_refs(*TAGS))
 
 
 def offline(request, timeout):

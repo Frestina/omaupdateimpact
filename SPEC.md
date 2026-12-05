@@ -117,6 +117,17 @@ If the target is what's installed, it says so, names any newer release on anothe
 channel, and exits 0: there is no update. Nothing is downloaded. If the list of
 tags can't be fetched, it says so and still exits 0.
 
+The same goes when what's installed is newer than the channel's target, as it is
+for someone who moved from rc to stable, or when Omarchy ships a release before
+the tag GitHub shows. The channel delivers nothing until it catches up, so there is
+no update. It says what's installed is newer than the newest release on its
+channel, such as "Omarchy 4.6.0-1 is newer than v4.5.0, the newest on the stable
+channel. There is no update." Comparing the two trees would report the installed
+release's new commands as deleted and its new shortcuts as removed: on 2026-12-05,
+0.3.10 on a machine already on 4.6.0 gave 147 deleted commands and exit 3. A tag
+given as an argument is always compared, as it is a choice, not the channel's
+target.
+
 The tag `v4.5.0-rc2` is the package `4.5.0rc2-1`. The epoch and the pkgrel don't
 make a different release, so `4.0.6-2` and `v4.0.6` are the same version. A dev or
 unknown version matches nothing, so the check runs.
@@ -206,7 +217,7 @@ the last byte, and a read that is waiting stops at it:
   v4.5.0-rc3's in 126 s, at 1.4 MB/s for the slower. 10 minutes needs about
   300 KB/s, so a slower link can't check, and says the release took too long.
 - each API request: 2 minutes, and at most 16 MiB read. The largest, the list of
-  tags, was 26 KiB for 79 tags on 2026-12-05.
+  tags, was 30 KiB for 79 tags on 2026-12-05.
 
 The archive's deadline is under the cache's 15-minute wait below, so a run waiting
 for the lock sees it freed, unless unpacking takes more than 5 minutes. Past it,
@@ -910,7 +921,7 @@ disagree. It was checked against the shell in v4.0.6 and v4.5.0.
 ### When it checks
 
 The command already knows when there is an update. With none, it makes one request
-to GitHub, for the list of releases, and downloads nothing. With one, it downloads
+to GitHub, for the list of tags, and downloads nothing. With one, it downloads
 that release once and keeps it in the cache, so later checks read it from there. So
 the download, about 200 MB, happens once, when a new release appears.
 
