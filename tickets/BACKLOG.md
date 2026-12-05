@@ -69,6 +69,14 @@ Paths already ruled out are not here; they are under
   - Writes it couldn't place: 1795441383 line 109 and 1795961905 line 16, beside
     the known 1791470456 and 1791723398 below.
 
+- **The update's orphan cleanup isn't read.** `omarchy-update` ends with
+  `omarchy-update-orphan-pkgs -y`, which removes every package installed only as a
+  dependency that nothing needs any more. 4.5.0 did this too. On a laptop's update
+  from 4.5.0 to 4.6.0 on 2026-12-05 it removed 32 such packages after Nautilus and
+  evince went, among them `gjs`, `localsearch` and `lua54`. Every removal the
+  report named also happened, and nothing installed by choice went. Predicting
+  these means working out pacman's dependency graph after the removals. Say in the
+  README's limits that they aren't covered; waits for a report that one mattered.
 - **Writes made by release commands.** The edits check reads only the migration, so
   `omarchy-bar put`, `omarchy-mise-install` or `mise settings unset` editing your
   files isn't seen. The packages check already follows `bin` commands; the same walk
