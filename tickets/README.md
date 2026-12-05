@@ -21,10 +21,8 @@ later are in [BACKLOG.md](BACKLOG.md).
   So commits wait on `main` here and go out only with a release: its tag is the top
   of `main` on GitHub, and an update request names its full SHA in "Target commit".
   Ticking a ticket after its tag is committed here, not pushed. The marketplace
-  verified 0.3.11, `a5ef9dd672bb5c91fbe5ea09cd246bf92f74a362`, on 2026-12-05
-  ([issue 16960](https://github.com/omacom/omarchy-plugin-marketplace/issues/16960)).
-  [Issue 17030](https://github.com/omacom/omarchy-plugin-marketplace/issues/17030)
-  asks for 0.3.12, `a011632c8d7c42aa694427c88be4fd7c4f747fd4`, and is in review.
+  verified 0.3.12, `a011632c8d7c42aa694427c88be4fd7c4f747fd4`, on 2026-12-05
+  ([issue 17030](https://github.com/omacom/omarchy-plugin-marketplace/issues/17030)).
   Changing a request's target means editing its "Target commit" field, which
   reruns the checks; a comment naming a new SHA doesn't.
 - **Fixtures are fictional.** No real paths, hostnames or personal config in the
@@ -108,4 +106,4 @@ when.
 | 048 | ["Ask agent" becomes "Copy for agent"](048-copy-for-agent.md) | 047 | done |
 | 049 | [Find releases by their tags](049-releases-from-tags.md) | 048 | done |
 | 052 | [The demo shell keeps its own socket](052-demo-shell-socket.md) | 051 | done |
-| 053 | [Release 0.3.12](053-release-0-3-12.md) | 050, 051, 052 | in progress |
+| 053 | [Release 0.3.12](053-release-0-3-12.md) | 050, 051, 052 | done |
