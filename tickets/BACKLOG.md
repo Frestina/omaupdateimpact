@@ -59,9 +59,12 @@ Paths already ruled out are not here; they are under
 - **What v4.6.0's report left open.** A run on 4.5.0-3, stable, with an empty home
   (so every migration counted as pending) picked v4.6.0 on 2026-12-05, exit 1, and
   the drift watch found it fits the parser. Worth a look, each with its own ticket:
-  - The Quake console's `SUPER + GRAVE` shows as moving to `SUPER + CODE:49`. Keycode
-    49 is the grave key on common layouts, so this may be the same key spelled
-    another way, a false "moves".
+  - The Quake console's `SUPER + GRAVE` shows as moving to `SUPER + CODE:49`.
+    4.6.0 binds that key by position now, so it is the same key on a US layout
+    and a real move on layouts that type something else there, such as German's
+    `^`. The note is true, but on US it looks like a change that isn't one.
+    Telling them apart means reading the layout's keymap. Waits for a report that
+    it confuses.
   - One limit reads "The computed key key isn't the same in both versions": the
     computed key there is a bare variable named `key`.
   - Removals it couldn't read: 1785351479, 1794330979 and 1795805414, and

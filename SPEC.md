@@ -347,7 +347,10 @@ Reading the defaults costs no more than their size, as a release can be crafted:
   its length, so a call inside a call is paid for again. A file may spend its own
   length and 256 KiB more. Omarchy's calls are never inside each other, so they
   spend less than the file. A computed key's title shows the first 80 characters
-  of its expression.
+  of its expression. An expression that is a bare name is called a variable, so
+  it doesn't read as a word of the sentence: v4.6.0's `dictation.lua` binds
+  `key`, and the title says "The key in the variable key isn't the same in both
+  versions".
 - A call's name inside a string isn't a call.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
@@ -385,6 +388,16 @@ still removes `a`.
 add may not run, so the package stays listed as "may remove". An add whose argument
 can't be read cancels nothing and is not unknown: at worst it leaves a removal
 listed, and v4.5.0-rc2 has several, such as `omarchy-pkg-add "$kernel"`.
+
+A removal of an array, `"${name[@]}"`, names what the migration put in it, when
+it only puts literal words there: `name=(a b)`, `name+=(a)`, or `name+=("$p")`
+inside `for p in a b`. Each is "may remove", since what goes in depends on what
+the migration finds. An array filled any other way, such as from `$(...)` or
+`mapfile`, leaves the migration `unknown`. v4.6.0's 1795805414 drops
+`dell-xps13-sidecar-amps` this way, and 1785351479 removes Kvantum. 1794330979
+fills its list from `pacman -Rc --print`, so it stays `unknown`. An add from an
+array cancels nothing. Arrays in writes are still `unknown`; see
+[Reading what migrations write](#reading-what-migrations-write).
 
 A migration can remove packages through other release files, so those are read
 too, as text, from the same tree: any `omarchy-*` command in `bin`, any
@@ -1163,6 +1176,11 @@ Nothing else in the panel changes anything.
   that prints a golden document. Omarchy's own services are off in it but for the
   wallpaper, which shows the demo theme's own. It writes `preview.png`, or one image
   per theme with `--out`, and stops that shell, whatever happens.
+- The second shell never takes the user's shell's socket. Omarchy's shell names
+  its socket from its config path and `WAYLAND_DISPLAY`, so `demo/run` gives the
+  demo shell `WAYLAND_DISPLAY` as the absolute path of the same Wayland socket,
+  which names a socket of its own. It won't start if a socket of that name exists,
+  and it removes that socket when it stops, as with the rest of its folder.
 - The preview shows the icon in a bar at the top, just left of fleetlog's, as on the
   owner's bar. Frestina's other plugins are public, so they may show. `demo/run`
   copies them with `git archive HEAD` from the user's plugins folder, and leaves out
