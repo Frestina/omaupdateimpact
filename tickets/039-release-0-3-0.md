@@ -125,13 +125,13 @@ and get the marketplace to verify it.
 
 ## Done when
 
-- [ ] `--version` and `manifest.json` say 0.3.11, and the changelog dates 0.3.0
+- [x] `--version` and `manifest.json` say 0.3.11, and the changelog dates 0.3.0
       through 0.3.11.
 - [x] `preview.png` shows the new panel buttons, its first finding open and the
       rest closed, and no real data.
 - [x] The scan of the committed tree has no `FINDING`-level result, and no
       `remote-git-execution-unpinned`, which 0.2.0's tree did produce.
-- [ ] The README's clone names `v0.3.11`.
+- [x] The README's clone names `v0.3.11`.
 - [ ] `v0.3.0` to `v0.3.11` and their GitHub releases exist, `v0.3.11` on the commit
       pushed to `main`.
 - [ ] CI passed on that push.

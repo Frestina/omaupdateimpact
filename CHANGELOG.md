@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.11 (2026-12-05)
+
+- Releases are found by their git tags, not GitHub's Releases. Omarchy tagged
+  v4.6.0 and shipped it on stable before it published the Release, so 0.3.10 said
+  there was no update on a machine on 4.5.0, and the rc channel chose v4.6.0-rc3
+  ([issue 4](https://github.com/Frestina/omaupdateimpact/issues/4)). Now a release
+  counts as soon as it is tagged. Stable takes the newest `v1.2.3` tag, rc the
+  newest of either shape, and the "Newer on" hint reads the same list. A check
+  with no update makes one request to GitHub.
+- A tag with no Release yet has no notes. The run says so on one line, keeps no
+  notes file, and asks again next time. Findings just don't say why until then.
+- An installed version newer than your channel's newest release is no update.
+  0.3.10 on a machine already on 4.6.0-1 compared it with v4.5.0 backwards, and
+  reported 147 deleted commands with exit 3. Now it says "Omarchy 4.6.0-1 is newer
+  than v4.5.0, the newest on the stable channel. There is no update." and exits 0.
+  A release you name is still compared.
+
 ## 0.3.10 (2026-12-04)
 
 - "Ask agent" in the panel is now "Copy for agent". It puts the same prompt on
