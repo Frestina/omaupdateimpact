@@ -137,5 +137,5 @@ and get the marketplace to verify it.
 - [x] CI passed on that push.
 - [ ] The owner confirmed the update request, and the marketplace verified the new
       SHA.
-- [ ] `omarchy plugin add` on a clean machine installs `v0.3.11`'s `main`.
+- [x] `omarchy plugin add` on a clean machine installs `v0.3.11`'s `main`.
 - [x] `tests/run` passes.
