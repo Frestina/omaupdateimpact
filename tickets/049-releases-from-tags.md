@@ -137,8 +137,8 @@ The "Newer on the rc channel" hint and the drift watch read the same list.
 - [x] The README and `docs/json.md` say tags where they said releases.
 - [x] The backlog no longer has the prerelease-flag line, or "Installed newer than
       the target".
-- [ ] `v0.3.11` and its GitHub release exist on the commit at the top of `main`
+- [x] `v0.3.11` and its GitHub release exist on the commit at the top of `main`
       on GitHub, and CI passed on it.
-- [ ] The owner confirmed the update request, and it names 0.3.11's full SHA.
-- [ ] Issue 4 is closed with a comment naming 0.3.11.
+- [x] The owner confirmed the update request, and it names 0.3.11's full SHA.
+- [x] Issue 4 is closed with a comment naming 0.3.11.
 - [x] `tests/run` passes.

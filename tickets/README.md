@@ -23,9 +23,10 @@ later are in [BACKLOG.md](BACKLOG.md).
   Ticking a ticket after its tag is committed here, not pushed. The marketplace
   verified 0.3.10, `1f0fee82a7d39f71390540b84920d053738b8c88`, on 2026-12-04
   ([issue 14152](https://github.com/omacom/omarchy-plugin-marketplace/issues/14152)).
-  No update request is in review. Changing a request's target means editing its
-  "Target commit" field, which reruns the checks; a comment naming a new SHA
-  doesn't.
+  [Issue 16960](https://github.com/omacom/omarchy-plugin-marketplace/issues/16960)
+  asks for 0.3.11, `a5ef9dd672bb5c91fbe5ea09cd246bf92f74a362`, and is in review.
+  Changing a request's target means editing its "Target commit" field, which
+  reruns the checks; a comment naming a new SHA doesn't.
 - **Fixtures are fictional.** No real paths, hostnames or personal config in the
   tests, the docs or the demo. The exception is unchanged Omarchy release files,
   kept with Omarchy's license and their source tag.
@@ -103,4 +104,4 @@ when.
 | 046 | [A release's download and unpacking are bounded](046-bounded-download.md) | 045 | done |
 | 047 | [Every request to GitHub has a deadline](047-download-deadline.md) | 046 | done |
 | 048 | ["Ask agent" becomes "Copy for agent"](048-copy-for-agent.md) | 047 | done |
-| 049 | [Find releases by their tags](049-releases-from-tags.md) | 048 | in progress |
+| 049 | [Find releases by their tags](049-releases-from-tags.md) | 048 | done |
