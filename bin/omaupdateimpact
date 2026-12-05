@@ -793,6 +793,13 @@ def shortened(expression):
     return expression if len(expression) <= LONGEST_SHOWN else expression[:LONGEST_SHOWN] + "…"
 
 
+def computed_key(expression, yours=False):
+    """How a title names a computed key. A bare name is a variable, or "key" reads as a word. See 051."""
+    if NAME.fullmatch(expression):
+        return f"{'Your key' if yours else 'The key'} in the variable {expression}"
+    return f"{'Your computed key' if yours else 'The computed key'} {shortened(expression)}"
+
+
 def where(*groups):
     """The files each expression is in."""
     found = {}
@@ -812,7 +819,7 @@ def compare_computed(current, target, user):
             findings.append(Finding(
                 "bindings",
                 UNKNOWN,
-                f"The computed key {shortened(expression)} isn't the same in both versions, so it wasn't compared.",
+                f"{computed_key(expression)} isn't the same in both versions, so it wasn't compared.",
                 sorted(defaults[expression]),
                 detail="It could land on one of your keys.",
                 partial=True,
@@ -821,7 +828,7 @@ def compare_computed(current, target, user):
         findings.append(Finding(
             "bindings",
             UNKNOWN,
-            f"Your computed key {shortened(expression)} wasn't compared.",
+            f"{computed_key(expression, yours=True)} wasn't compared.",
             sorted(yours[expression]),
             detail="It could clash with a default.",
             partial=True,

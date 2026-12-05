@@ -65,8 +65,6 @@ Paths already ruled out are not here; they are under
     `^`. The note is true, but on US it looks like a change that isn't one.
     Telling them apart means reading the layout's keymap. Waits for a report that
     it confuses.
-  - One limit reads "The computed key key isn't the same in both versions": the
-    computed key there is a bare variable named `key`.
   - Writes it couldn't place: 1795441383 line 109 and 1795961905 line 16, beside
     the known 1791470456 and 1791723398 below.
 
@@ -76,8 +74,8 @@ Paths already ruled out are not here; they are under
   from 4.5.0 to 4.6.0 on 2026-12-05 it removed 32 such packages after Nautilus and
   evince went, among them `gjs`, `localsearch` and `lua54`. Every removal the
   report named also happened, and nothing installed by choice went. Predicting
-  these means working out pacman's dependency graph after the removals. Say in the
-  README's limits that they aren't covered; waits for a report that one mattered.
+  these means working out pacman's dependency graph after the removals. Waits for
+  a report that one mattered.
 - **Writes made by release commands.** The edits check reads only the migration, so
   `omarchy-bar put`, `omarchy-mise-install` or `mise settings unset` editing your
   files isn't seen. The packages check already follows `bin` commands; the same walk
@@ -105,17 +103,13 @@ Paths already ruled out are not here; they are under
 - **`omarchy_default_bindings = false`.** Documented as unread. Reading it would
   remove every default from the comparison, and it's a small change if anyone
   uses it.
-- **`omarchy_preinstalled_bindings = false`.** Not read either, and the README's limits
-  don't name it. v4.5.0-rc2 turns off `bindings/applications.lua` with it, so a clash
-  with one of those defaults is a false alarm, not a miss. Name it in the README with
-  the line above, and read it with that one.
+- **`omarchy_preinstalled_bindings = false`.** Not read either. v4.5.0-rc2 turns off
+  `bindings/applications.lua` with it, so a clash with one of those defaults is a
+  false alarm, not a miss. Read it with the line above.
 - **`OMARCHY_MIGRATION_STATE`.** `omarchy-migrate` reads its state folder from it when
   it's set, and this tool always reads `~/.local/state/omarchy/migrations`. Someone
   who sets it gets every migration counted as pending, so removals can be false but
   none are missed. Waits for a real report.
-- **The README's exit 3 says "couldn't run".** The spec says "couldn't run in full",
-  and a check that ran in part also gives 3. A one-line fix with the next README
-  change.
 - **`hl.unbind("all")` in your bindings.** It removes every default, like
   `omarchy_default_bindings = false`. In the defaults it is applied, but in your
   file the defaults are still compared, so clashes can be false. Waits for a real

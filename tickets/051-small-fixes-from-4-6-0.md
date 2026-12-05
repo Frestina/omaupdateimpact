@@ -54,10 +54,10 @@ the update people are running now.
 
 ## Done when
 
-- [ ] A computed key that is a bare name is titled as a variable.
-- [ ] The README's exit 3 says "couldn't run in full".
-- [ ] The README's Limits name the orphan cleanup and
+- [x] A computed key that is a bare name is titled as a variable.
+- [x] The README's exit 3 says "couldn't run in full".
+- [x] The README's Limits name the orphan cleanup and
       `omarchy_preinstalled_bindings = false`.
-- [ ] The new test fails without its fix.
-- [ ] The backlog lines are changed as above.
-- [ ] `tests/run` passes.
+- [x] The new test fails without its fix.
+- [x] The backlog lines are changed as above.
+- [x] `tests/run` passes.

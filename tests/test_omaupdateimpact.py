@@ -318,6 +318,20 @@ class CompareBindings(unittest.TestCase):
         self.assertEqual(titles(findings, "note"), [])
         self.assertIn('"SUPER + ALT + "..n', titles(findings, "unknown")[1])
 
+    def test_a_computed_key_that_is_a_name_is_called_a_variable(self):
+        # 051: v4.6.0's dictation.lua binds a variable named key, and the title read
+        # "The computed key key isn't the same in both versions".
+        self.assertEqual(titles(compare("", 'hl.bind(key, "x", {})'), "unknown"), [
+            "The key in the variable key isn't the same in both versions, so it wasn't compared."
+        ])
+        self.assertEqual(titles(compare("", "", 'hl.bind(key, "x", {})'), "unknown"), ["Your key in the variable key wasn't compared."])
+
+    def test_a_computed_key_that_only_starts_with_a_name_reads_as_before(self):
+        self.assertEqual(titles(compare("", 'hl.bind(key .. "x", "x", {})'), "unknown"), [
+            "The computed key key..\"x\" isn't the same in both versions, so it wasn't compared."
+        ])
+        self.assertEqual(titles(compare("", "", 'hl.bind(key .. "x", "x", {})'), "unknown"), ['Your computed key key.."x" wasn\'t compared.'])
+
     def test_a_new_computed_key_is_unknown(self):
         self.assertEqual(len(titles(compare("", 'o.bind("SUPER + " .. n, "x", "y")'), "unknown")), 1)
 

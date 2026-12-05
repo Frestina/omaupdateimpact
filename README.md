@@ -243,7 +243,7 @@ none.
 | 0 | Every check ran and nothing needs attention, or there is no update |
 | 1 | Something needs attention, that you haven't reviewed |
 | 2 | No verdict: bad usage, a failed download, an unusable tree, a release too large or too slow to download or read, or a crash |
-| 3 | Nothing needs attention, but at least one check couldn't run |
+| 3 | Nothing needs attention, but at least one check couldn't run in full |
 
 Exit 3 names the checks that didn't run, and those that ran in part. A failure
 prints one line, and `--debug` adds the traceback.
@@ -292,7 +292,12 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
 - Your files are read as text. A command called from a binary isn't seen. A file
   that can't be read, or a text file over 10 MiB, is reported as a limit. A broken
   link counts, so remove the ones you don't need.
-- It doesn't read `omarchy_default_bindings = false` from your `hyprland.lua`.
+- It doesn't read `omarchy_default_bindings = false` or
+  `omarchy_preinstalled_bindings = false` from your `hyprland.lua`. A default one
+  of them turns off can still be reported as a clash, which is a false alarm.
+- The update ends by removing packages that were only installed for others and
+  that nothing needs any more. Those aren't in the report. From 4.5.0 to 4.6.0
+  that was 32 packages on one machine, none of them installed by choice.
 - A reason comes only from a change the notes list with its pull request. A package
   counts only in a change that removes or replaces something. One that names a
   package by another spelling, such as "Xournal++" for `xournalpp`, isn't found. A

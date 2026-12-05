@@ -12,6 +12,10 @@
   so 1794931275 and 1796064502, which reach it, were sent to be checked by hand.
 - A migration of many `!` guards no longer costs the square of its length to read
   for edits.
+- A computed key held in a variable is named as one: "The key in the variable key
+  isn't the same in both versions", where 0.3.11 said "The computed key key".
+- The README says exit 3 means a check couldn't run in full, and its limits name
+  the update's orphan cleanup and `omarchy_preinstalled_bindings = false`.
 
 ## 0.3.11 (2026-12-05)
 

@@ -73,7 +73,7 @@ when.
 | 025 | [The install tests don't use the developer's PATH](025-install-tests-own-path.md) | 013 | done |
 | 026 | [Follow function arguments into migration writes](026-function-arguments-in-writes.md) | 017 | done |
 | 050 | [Read removals from a list the migration fills](050-removals-from-arrays.md) | 049 | done |
-| 051 | [Small fixes from 4.6.0's report](051-small-fixes-from-4-6-0.md) | 050 | todo |
+| 051 | [Small fixes from 4.6.0's report](051-small-fixes-from-4-6-0.md) | 050 | done |
 
 ### M4 Plugin: on the desktop and in the marketplace
 
