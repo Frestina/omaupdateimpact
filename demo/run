@@ -5,7 +5,8 @@
     demo/run --theme catppuccin-latte --theme gruvbox --out /tmp/themes
 
 Nothing of yours is touched or shown. A second shell starts with HOME set to a new
-folder in XDG_RUNTIME_DIR. It reads only the committed files of Frestina's other
+folder in XDG_RUNTIME_DIR, and WAYLAND_DISPLAY as the absolute path of your display,
+so its IPC socket has a name of its own and your shell keeps its own. It reads only the committed files of Frestina's other
 plugins from your plugins folder, with git archive, and nothing else of yours: none
 of your config, other plugins or files. Those plugins are left out when they aren't
 there. They read the fictional home, so they show no data of yours. The home also
@@ -30,6 +31,7 @@ Check every image before committing it.
 import argparse
 import base64
 import contextlib
+import hashlib
 import json
 import os
 import shlex
@@ -269,6 +271,24 @@ def check(demo, seconds=30):
     time.sleep(1.0)
 
 
+def absolute_display(display, runtime):
+    """WAYLAND_DISPLAY as the absolute path of the same Wayland socket.
+
+    Omarchy's shell names its IPC socket from its config path and WAYLAND_DISPLAY,
+    so with yours the demo shell would delete your shell's socket and bind its own.
+    An absolute path reaches the same display and gives it a name of its own. See 052.
+    """
+    if not display:
+        sys.exit("demo: WAYLAND_DISPLAY isn't set, so the demo shell would have no display. Run it from your desktop.")
+    return display if display.startswith("/") else str(runtime / display)
+
+
+def shell_socket(omarchy_path, display, runtime):
+    """The IPC socket a shell binds, named as omarchy-shell and the shell's shell.qml name it."""
+    digest = hashlib.md5(f"{omarchy_path}/shell\n{display}".encode()).hexdigest()[:16]
+    return runtime / f"omarchy-shell-{digest}.sock"
+
+
 @contextlib.contextmanager
 def session(document, theme_name, open_first=False):
     """A second shell on a fictional home whose plugin prints document, on an empty workspace.
@@ -282,6 +302,11 @@ def session(document, theme_name, open_first=False):
     stale = sorted(runtime.glob(PREFIX + "*"))
     if stale:
         sys.exit(f"demo: an earlier run left {stale[0]}. Stop any quickshell started from it, then delete it.")
+    display = absolute_display(os.environ.get("WAYLAND_DISPLAY"), runtime)
+    # The shell binds no socket without OMARCHY_PATH.
+    socket = shell_socket(os.environ["OMARCHY_PATH"], display, runtime) if os.environ.get("OMARCHY_PATH") else None
+    if socket and os.path.lexists(socket):
+        sys.exit(f"demo: {socket} exists, and the demo shell would take it. Stop the shell that has it, or delete it.")
     state = Path(tempfile.mkdtemp(prefix=PREFIX, dir=runtime))
     home = state / "home"
     shell = None
@@ -299,7 +324,7 @@ def session(document, theme_name, open_first=False):
             os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
             XDG_STATE_HOME=str(home / ".local/state"), XDG_CACHE_HOME=str(home / ".cache"),
             XDG_DATA_HOME=str(home / ".local/share"), QS_DISABLE_FILE_WATCHER="1", QS_NO_RELOAD_POPUP="1",
-            PYTHONDONTWRITEBYTECODE="1",
+            PYTHONDONTWRITEBYTECODE="1", WAYLAND_DISPLAY=display,
         )
         log = (state / "shell.log").open("w")
         shell = subprocess.Popen(
@@ -329,6 +354,9 @@ def session(document, theme_name, open_first=False):
             print(f"demo: couldn't go back to workspace {workspace}", file=sys.stderr)
         if shell is None or shell.poll() is not None:
             shutil.rmtree(state)
+            # It didn't exist before the demo shell started, so it is the demo shell's.
+            if shell and socket:
+                socket.unlink(missing_ok=True)
         else:
             print(f"demo: the demo shell is still running; {state} was kept", file=sys.stderr)
 

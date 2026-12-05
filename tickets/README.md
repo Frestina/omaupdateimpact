@@ -105,4 +105,4 @@ when.
 | 047 | [Every request to GitHub has a deadline](047-download-deadline.md) | 046 | done |
 | 048 | ["Ask agent" becomes "Copy for agent"](048-copy-for-agent.md) | 047 | done |
 | 049 | [Find releases by their tags](049-releases-from-tags.md) | 048 | done |
-| 052 | [The demo shell keeps its own socket](052-demo-shell-socket.md) | 051 | todo |
+| 052 | [The demo shell keeps its own socket](052-demo-shell-socket.md) | 051 | done |

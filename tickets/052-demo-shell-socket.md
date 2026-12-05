@@ -53,11 +53,11 @@ This was found in 048. The 048 and 039 runs avoided it by hand, with an absolute
 
 ## Done when
 
-- [ ] The demo shell's `WAYLAND_DISPLAY` is absolute, and its socket name differs
+- [x] The demo shell's `WAYLAND_DISPLAY` is absolute, and its socket name differs
       from the user's shell's.
-- [ ] `demo/run` refuses to start when that socket exists, and removes it when it
+- [x] `demo/run` refuses to start when that socket exists, and removes it when it
       stops.
-- [ ] A real run leaves the user's shell's socket as it was.
-- [ ] Each new test fails without its fix.
-- [ ] The backlog line is gone.
-- [ ] `tests/run` passes.
+- [x] A real run leaves the user's shell's socket as it was.
+- [x] Each new test fails without its fix.
+- [x] The backlog line is gone.
+- [x] `tests/run` passes.

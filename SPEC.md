@@ -1183,7 +1183,8 @@ Nothing else in the panel changes anything.
   its socket from its config path and `WAYLAND_DISPLAY`, so `demo/run` gives the
   demo shell `WAYLAND_DISPLAY` as the absolute path of the same Wayland socket,
   which names a socket of its own. It won't start if a socket of that name exists,
-  and it removes that socket when it stops, as with the rest of its folder.
+  and it removes that socket when it stops, as with the rest of its folder. It
+  won't start without `WAYLAND_DISPLAY` either, as a shell with no display crashes.
 - The preview shows the icon in a bar at the top, just left of fleetlog's, as on the
   owner's bar. Frestina's other plugins are public, so they may show. `demo/run`
   copies them with `git archive HEAD` from the user's plugins folder, and leaves out
