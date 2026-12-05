@@ -393,7 +393,8 @@ A removal of an array, `"${name[@]}"`, names what the migration put in it, when
 it only puts literal words there: `name=(a b)`, `name+=(a)`, or `name+=("$p")`
 inside `for p in a b`. Each is "may remove", since what goes in depends on what
 the migration finds. An array filled any other way, such as from `$(...)` or
-`mapfile`, leaves the migration `unknown`. v4.6.0's 1795805414 drops
+`mapfile`, leaves the migration `unknown`, and so does an array or a loop's variable
+named any other way, as by `read` or a plain assignment. v4.6.0's 1795805414 drops
 `dell-xps13-sidecar-amps` this way, and 1785351479 removes Kvantum. 1794330979
 fills its list from `pacman -Rc --print`, so it stays `unknown`. An add from an
 array cancels nothing. Arrays in writes are still `unknown`; see
@@ -431,7 +432,9 @@ largest migration, in v4.5.0, is 13 KiB, and its largest command 97 KiB. The
 defaults and the notes say what their limit does in
 [Reading release formats](#reading-release-formats) and [Reasons](#reasons). A
 script nested too deep to read, such as `$(` or `${x:-` hundreds of times inside
-each other, is `unknown` too.
+each other, is `unknown` too. The names read from arrays, counted over a script,
+are never more than it has characters, as a list of many names dropped many times
+would otherwise cost the square of its length. Past that the script is `unknown`.
 
 ### Reading what migrations write
 

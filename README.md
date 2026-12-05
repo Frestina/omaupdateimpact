@@ -10,8 +10,8 @@ on v4.0.6, looking at v4.5.0-rc2:
 ```
 $ omaupdateimpact v4.5.0-rc2
 Omarchy 4.0.6-1 -> v4.5.0-rc2 (rc channel, prerelease). Nothing was changed.
-Checked 207 default bindings, 3 of yours, 27 pending migrations for packages and 28 for
-file edits, 7 of your files for 6 deleted commands, 1 plugin linted.
+Checked 207 default bindings, 3 of yours, 28 pending migrations, 7 of your files for 6
+deleted commands, 1 plugin linted.
 
 Needs attention. Seen one, and it's fine? Run this again with --ack and its id.
   - ALT + ALT_R: your "Scratchpad" will clash with the new default "Start dictation
@@ -44,11 +44,6 @@ Needs attention. Seen one, and it's fine? Run this again with --ack and its id.
     Fix: Change or remove line 4. This tool can't tell what replaces the command.
 
 Worth knowing: 12 notes. Add --all to see them.
-
-Limits of this check
-  - Couldn't read what migrations/1785351479.sh removes, so check it by hand.
-
-These checks ran in part: packages.
 ```
 
 It changes nothing, and nothing from the release is ever run. Each finding says what
@@ -263,10 +258,12 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
   loop's range changes. If the expression changes, or the key is in your own
   bindings, it is reported as a limit. A binding or an unbind inside an `if` counts
   as always on.
-- Migrations are read as text. A removal it can't name, such as
-  `"${targets[@]}"`, or one in a string for `bash -c` or `eval`, is reported as a
-  limit, and you check that migration by hand. A removal in a heredoc fed to a
-  shell isn't seen.
+- Migrations are read as text. A removal it can't name, such as `"$package"`, a
+  list filled from `$(...)` or `mapfile`, or one in a string for `bash -c` or
+  `eval`, is reported as a limit, and you check that migration by hand. A list the
+  migration fills only with names, as `list=(a b)`, `list+=(a)`, or
+  `list+=("$p")` in `for p in a b`, is read, and each name in it is "may remove".
+  A removal in a heredoc fed to a shell isn't seen.
 - A migration can remove packages through other release files. Commands in `bin`,
   and `$OMARCHY_PATH` scripts it sources or runs, are read too. What they remove is
   "may remove", because it depends on arguments that aren't followed. A file named

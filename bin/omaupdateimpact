@@ -188,6 +188,8 @@ ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 NAME = re.compile(r"[A-Za-z_]\w*")
 PARAMETER = re.compile(r"([A-Za-z_]\w*|\d+|@)(?:(:?[-=]|##?|%%?)(.*))?", re.DOTALL)
 UNBRACED = re.compile(r"[A-Za-z_]\w*|[\d@]")
+LOOP_VALUE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
+ALL_ITEMS = re.compile(r"\$\{([A-Za-z_]\w*)\[@\]\}")
 # A word stands for no more than this many paths, so a loop over loops stays small.
 MOST_EXPANSIONS = 64
 # The longest path Linux takes, PATH_MAX. A longer value is only known when it runs.
@@ -1003,13 +1005,22 @@ def line_end(text, index):
 
 
 def closing(text, index, opener, closer, quoted=False):
-    """Where the bracket opened just before index ends. Inside double quotes ' is a letter."""
+    """Where the bracket opened just before index ends. Inside double quotes ' is a letter.
+
+    A \\ escapes nothing in single quotes, so '\\' is a whole string, as v4.6.0's
+    omarchy-models-warmup has in an array. See 050.
+    """
     depth = 1
     while depth:
         if index >= len(text):
             raise ShellUnread
         char = text[index]
-        if char == '"' or (char == "'" and not quoted):
+        if char == "'" and not quoted:
+            end = text.find("'", index + 1)
+            if end < 0:
+                raise ShellUnread
+            index = end + 1
+        elif char == '"':
             index = string_end(text, index)
         elif char == "#" and not quoted and text[index - 1] in " \t\n":
             index = line_end(text, index)
@@ -1250,8 +1261,89 @@ def package_action(words):
     return ("reach", reached) if reached else None
 
 
+def array_items(text, word, assigned):
+    """The items of the array literal a word assigns, as words, or None if it holds something else."""
+    start = word.at + assigned
+    if word[assigned:] != "$" or text[start : start + 1] != "(":
+        return None
+    end = closing(text, start + 1, "(", ")")
+    items = shell_tokens(text[start + 1 : end - 1])[0]
+    if any(isinstance(item, Redirect) or (isinstance(item, Op) and item != "\n") for item in items):
+        return None
+    return [item for item in items if not isinstance(item, Op)]
+
+
+def literal_arrays(text, tokens):
+    """What each array in a script may hold, for the arrays it fills only with literal words.
+
+    name=(a b), name+=(a), and name+=("$p") with p a for loop's variable over literal
+    words. An array or a loop variable named anywhere else, as by mapfile, read or a
+    plain assignment, holds nothing known. Each item may not be put there, so a removal
+    of it is "may remove". The tokens stay as the edits check reads them: the items
+    are read again from the text. A loop's values count once in each array, and all
+    the arrays hold no more names than the script has characters, or it is unread,
+    so a crafted script can't cost the square of its length. See 050.
+    """
+    loops, fills, plain = {}, {}, set()
+    for words in simple_commands(tokens):
+        if words[0] == "for" and len(words) > 1 and NAME.fullmatch(words[1]):
+            # A word that isn't a package's name, such as a $ or a *, leaves it unknown later.
+            loops.setdefault(words[1], set()).update(words[3:] if words[2:3] == ["in"] else ["$"])
+            words = words[2:]
+        for word in words:
+            assigned = ASSIGNMENT.match(word)
+            if not assigned:
+                plain.add(word.split("[", 1)[0])
+                continue
+            name = word[: assigned.end()].rstrip("+=")
+            items = array_items(text, word, assigned.end())
+            fills.setdefault(name, []).extend(["$"] if items is None else items)
+    loops = {name: values for name, values in loops.items() if name not in fills and name not in plain}
+    arrays, left = {}, len(text)
+    for name, items in fills.items():
+        if name in plain or name in loops:
+            continue
+        held = {}
+        for item in dict.fromkeys(items):
+            variable = LOOP_VALUE.fullmatch(item)
+            values = variable and loops.get(variable.group(1) or variable.group(2))
+            left -= len(values) if values else 1
+            if left < 0:
+                raise ShellUnread
+            held.update(dict.fromkeys(sorted(values) if values else [item]))
+        arrays[name] = list(held)
+    return arrays
+
+
+def from_arrays(arguments, arrays, left):
+    """The arguments that aren't a literal array's "${name[@]}", and those arrays' items.
+
+    The items are None if no argument was such an array. Also how many more names
+    may be read: no more than the script has characters, or it is unread. See
+    literal_arrays.
+    """
+    rest, items = [], None
+    for word in arguments:
+        named = ALL_ITEMS.fullmatch(word)
+        if named and named.group(1) in arrays:
+            held = arrays[named.group(1)]
+            left -= len(held)
+            if left < 0:
+                raise ShellUnread
+            items = [] if items is None else items
+            items += held
+        else:
+            rest.append(word)
+    return rest, items, left
+
+
 def package_commands(text):
-    """Each package command in a script, in order: action, arguments, whether it can be skipped."""
+    """Each package command in a script, in order: action, arguments, whether it can be skipped.
+
+    A removal of a literal array names its items. See literal_arrays.
+    """
+    tokens = shell_tokens(text)[0]
+    arrays, left = literal_arrays(text, tokens), len(text)
     commands, blocks, words = [], [], []
     chained = function = patterns = False
 
@@ -1266,7 +1358,7 @@ def package_commands(text):
             raise ShellUnread
         chained = blocks.pop()
 
-    for token in [*shell_tokens(text)[0], Op("\n")]:
+    for token in [*tokens, Op("\n")]:
         if isinstance(token, Redirect):
             continue
         if not isinstance(token, Op):
@@ -1309,7 +1401,15 @@ def package_commands(text):
         if words and not not_run(words):
             action = package_action(words)
             if action:
-                commands.append((*action, chained or any(blocks)))
+                action, arguments = action
+                items = None
+                if action == "drop":
+                    arguments, items, left = from_arrays(arguments, arrays, left)
+                if items is not None:
+                    # What goes in a list depends on what the migration finds.
+                    commands.append((action, items, True))
+                if items is None or any(not word.startswith("-") for word in arguments):
+                    commands.append((action, arguments, chained or any(blocks)))
         words = []
         if token in ("(", "$("):
             enter(False)
@@ -1448,16 +1548,21 @@ def compare_packages(target, home, installed, checked):
 
 
 def simple_commands(tokens):
-    """Each simple command in shell tokens, as its words, without the words that open or close a block."""
+    """Each simple command in shell tokens, as its words, without the words that open or close a block.
+
+    The block words are skipped by place, not dropped one copy at a time, which cost
+    the square of a guard such as "! ! ! ...". See 050.
+    """
     words = []
     for token in [*tokens, Op("\n")]:
         if not isinstance(token, Op):
             words.append(token)
             continue
-        while words and words[0] in BLOCK_WORDS and not isinstance(words[0], Redirect):
-            words = words[1:]
-        if words:
-            yield words
+        start = 0
+        while start < len(words) and words[start] in BLOCK_WORDS and not isinstance(words[start], Redirect):
+            start += 1
+        if start < len(words):
+            yield words[start:]
         words = []
 
 

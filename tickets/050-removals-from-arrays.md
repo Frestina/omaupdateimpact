@@ -71,12 +71,12 @@ reader loses its place in it, and the cause isn't known yet.
 
 ## Done when
 
-- [ ] A removal from an array filled with literal names, directly or by a `for`
+- [x] A removal from an array filled with literal names, directly or by a `for`
       loop over literal words, names those packages as "may remove".
-- [ ] Any other array keeps the migration `unknown`.
-- [ ] `bin/omarchy-models-warmup` reads, and the cause is tested.
-- [ ] The edits check is unchanged.
-- [ ] The README's Limits says which arrays are read.
-- [ ] Each new test fails without its fix.
-- [ ] The real run on `v4.6.0` reads as above.
-- [ ] `tests/run` passes.
+- [x] Any other array keeps the migration `unknown`.
+- [x] `bin/omarchy-models-warmup` reads, and the cause is tested.
+- [x] The edits check is unchanged.
+- [x] The README's Limits says which arrays are read.
+- [x] Each new test fails without its fix.
+- [x] The real run on `v4.6.0` reads as above.
+- [x] `tests/run` passes.

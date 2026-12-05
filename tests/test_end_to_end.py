@@ -31,10 +31,33 @@ COMMAND = REPOSITORY / "bin/omaupdateimpact"
 FIXTURES = Path(__file__).parent / "fixtures"
 HOME = FIXTURES / "home"
 OLD = FIXTURES / "releases/v4.0.6"
-NEW = FIXTURES / "releases/v4.5.0-rc2"
-# A migration v4.5.0-rc2 removes packages in, through an array it can't read.
-UNREADABLE_MIGRATION = "1785351479.sh"
+REAL_NEW = FIXTURES / "releases/v4.5.0-rc2"
+# v4.5.0-rc2 reads in full since 050, so these tests compare a copy of it with one
+# fictional migration added whose removals can't be read. It has the shape of
+# v4.6.0's 1794330979: the list comes from pacman -Rc --print. setUpModule makes it.
+NEW = None
+UNREADABLE_MIGRATION = "1799999999.sh"
+UNREADABLE = """echo "Tidy the fictional viewer"
+
+found=()
+for name in fictional-viewer fictional-viewer-extras; do
+  installed=$(pacman -Qq "$name" 2>/dev/null) && found+=("$installed")
+done
+if (( ${#found[@]} )); then
+  mapfile -t removing < <(pacman -Rc --print --print-format %n "${found[@]}")
+  sudo pacman -Rn --noconfirm "${removing[@]}"
+fi
+"""
 NOTHING_LISTENS = "http://127.0.0.1:9"
+
+
+def setUpModule():
+    global NEW
+    directory = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(directory.cleanup)
+    NEW = Path(directory.name) / "v4.5.0-rc2"
+    shutil.copytree(REAL_NEW, NEW)
+    (NEW / "migrations" / UNREADABLE_MIGRATION).write_text(UNREADABLE)
 
 
 def files(*roots):
@@ -281,13 +304,13 @@ class Report(RealCommand):
 
     def test_a_clean_result_and_this_one_show_what_was_checked(self):
         self.assertIn(
-            "Checked 207 default bindings, 3 of yours, 27 pending migrations for packages and 28 for "
+            "Checked 207 default bindings, 3 of yours, 28 pending migrations for packages and 29 for "
             "file edits, 7 of your files for 6 deleted commands, 1 plugin linted.",
             flat(self.result.stdout),
         )
         clean = self.compare(self.clean_home).stdout.splitlines()
         self.assertEqual(clean[1:3], [
-            "Checked 207 default bindings, 0 of yours, 28 pending migrations, 0 of your files for 6",
+            "Checked 207 default bindings, 0 of yours, 29 pending migrations, 0 of your files for 6",
             "deleted commands, no plugins.",
         ])
 
@@ -570,14 +593,14 @@ class JsonOutput(RealCommand):
             (document["installed"], document["target"], document["channel"]),
             ("4.0.6-1", {"name": "v4.5.0-rc2", "prerelease": True, "path": str(NEW)}, "stable"),
         )
-        # The report says: Checked 207 default bindings, 3 of yours, 27 pending migrations for
-        # packages and 28 for file edits, 7 of your files for 6 deleted commands, 1 plugin linted.
+        # The report says: Checked 207 default bindings, 3 of yours, 28 pending migrations for
+        # packages and 29 for file edits, 7 of your files for 6 deleted commands, 1 plugin linted.
         self.assertEqual({check: value["checked"] for check, value in document["checks"].items()}, {
             "bindings": {"defaults": 207, "yours": 3},
-            "packages": {"pendingMigrations": 27},
+            "packages": {"pendingMigrations": 28},
             "commands": {"deletedCommands": 6, "yourFiles": 7},
             "plugins": {"linted": 1},
-            "edits": {"pendingMigrations": 28},
+            "edits": {"pendingMigrations": 29},
         })
         # And ends: These checks ran in part: packages.
         self.assertEqual({check: value["state"] for check, value in document["checks"].items()}, {
@@ -986,7 +1009,7 @@ class Demo(unittest.TestCase):
 
     def test_the_recording_shows_the_whole_report(self):
         recording = demo.OUTPUT.read_text()
-        for line in ("Needs attention", "Fix:", "These checks ran in part: packages."):
+        for line in ("Needs attention", "Fix:", "Worth knowing", ": 12 notes. Add --all to see them."):
             self.assertIn(line, recording)
 
     def test_the_command_shows_when_nothing_animates(self):

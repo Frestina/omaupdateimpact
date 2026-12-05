@@ -821,6 +821,108 @@ class Packages(unittest.TestCase):
     def test_a_readable_package_beside_an_unreadable_one_is_kept(self):
         self.assertEqual(self.read({"1.sh": 'omarchy-pkg-drop a "$b"\n'}), ({"a": (False, "1.sh")}, {("1.sh",)}))
 
+    def test_a_list_filled_with_names_may_remove_them(self):
+        # 050: v4.6.0's 1795805414 collects what it drops, then drops it all at once.
+        text = (
+            "to_drop=()\n"
+            "if omarchy-pkg-present old-amps; then\n"
+            "  to_drop+=(old-amps)\n"
+            "fi\n"
+            "if omarchy-pkg-present old-firmware; then\n"
+            "  to_drop+=(old-firmware)\n"
+            "fi\n"
+            "if (( ${#to_drop[@]} > 0 )); then\n"
+            '  omarchy-pkg-drop "${to_drop[@]}"\n'
+            "fi\n"
+        )
+        self.assertEqual(self.read({"1.sh": text}), ({"old-amps": (True, "1.sh"), "old-firmware": (True, "1.sh")}, set()))
+
+    def test_a_list_a_loop_fills_may_remove_its_words(self):
+        # 050: v4.6.0's 1785351479 removes Kvantum this way. The pacman with --print only lists.
+        text = (
+            "targets=()\n"
+            "for pkg in old-theme-qt5 old-theme; do\n"
+            '  pacman -Q "$pkg" &>/dev/null && targets+=("$pkg")\n'
+            "done\n"
+            "if ((${#targets[@]})); then\n"
+            '  if pacman -Rs --print "${targets[@]}" >/dev/null 2>&1; then\n'
+            '    sudo pacman -Rns --noconfirm "${targets[@]}" ||\n'
+            '      echo "Could not remove it." >&2\n'
+            "  fi\n"
+            "fi\n"
+        )
+        self.assertEqual(self.read({"1.sh": text}), ({"old-theme": (True, "1.sh"), "old-theme-qt5": (True, "1.sh")}, set()))
+
+    def test_each_way_of_filling_a_list_with_names_is_read(self):
+        for text in (
+            'x=(a)\nomarchy-pkg-drop "${x[@]}"\n',
+            'x+=(a)\nomarchy-pkg-drop "${x[@]}"\n',
+            'x=(\n  a # the first\n)\nomarchy-pkg-drop "${x[@]}"\n',
+            'for p in a; do x+=("$p"); done\nomarchy-pkg-drop "${x[@]}"\n',
+            'for p in a; do x+=("${p}"); done\nomarchy-pkg-drop "${x[@]}"\n',
+            'for p in a; do\n  y && x+=("$p")\ndone\nomarchy-pkg-drop "${x[@]}"\n',
+            'x=(a)\nsudo pacman -Rns --noconfirm "${x[@]}"\n',
+        ):
+            self.assertEqual(self.read({"1.sh": text}), ({"a": (True, "1.sh")}, set()), text)
+
+    def test_a_list_is_may_remove_even_where_a_drop_is_certain(self):
+        # What goes in depends on what the migration finds, even when nothing guards it.
+        self.assertEqual(self.read({"1.sh": 'old=(a b)\nomarchy-pkg-drop c "${old[@]}"\n'}), (
+            {"a": (True, "1.sh"), "b": (True, "1.sh"), "c": (False, "1.sh")}, set()
+        ))
+
+    def test_a_list_filled_any_other_way_is_unknown(self):
+        for text in (
+            "",
+            "x=($(list))\n",
+            "x=(a)\nx+=($(list))\n",
+            'x=(a "$y")\n',
+            "x=(a-*)\n",
+            "x=(a)\nmapfile -t x < <(list)\n",
+            'x=(a)\nreadarray -t x <<<"$list"\n',
+            'x=(a)\nread -ra x <<<"$list"\n',
+            "x=(a)\nx[1]=b\n",
+            'x=(a)\nx="$y"\n',
+            'x+=("$p")\n',
+            'for p in "${list[@]}"; do x+=("$p"); done\n',
+            "for p in $(list); do x+=(\"$p\"); done\n",
+            'for p; do x+=("$p"); done\n',
+            'for p in a; do x+=("$p"); done\np=b\n',
+            'for p in a; do x+=("$p"); done\nread -r p\n',
+        ):
+            self.assertEqual(self.unread(text + 'omarchy-pkg-drop "${x[@]}"\n'), {("1.sh",)}, text)
+
+    def test_a_list_from_what_pacman_would_remove_is_unknown(self):
+        # 050: v4.6.0's 1794330979 lets pacman -Rc --print name what goes.
+        text = (
+            "found=()\n"
+            "for name in old-files old-files-python; do\n"
+            '  installed=$(pacman -Qq "$name" 2>/dev/null) && found+=("$installed")\n'
+            "done\n"
+            "removing=()\n"
+            "if (( ${#found[@]} )); then\n"
+            '  removal=$(pacman -Rc --print --print-format %n "${found[@]}")\n'
+            '  mapfile -t removing <<<"$removal"\n'
+            "fi\n"
+            "if (( ${#removing[@]} )); then\n"
+            '  sudo pacman -Rn --noconfirm "${removing[@]}"\n'
+            "fi\n"
+            "omarchy-pkg-add new-files\n"
+        )
+        self.assertEqual(self.read({"1.sh": text}), ({}, {("1.sh",)}))
+
+    def test_an_add_of_a_list_cancels_nothing(self):
+        self.assertEqual(self.read({"1.sh": 'omarchy-pkg-drop a\nkeep=(a)\nomarchy-pkg-add "${keep[@]}"\n'}), ({"a": (False, "1.sh")}, set()))
+
+    def test_a_backslash_in_single_quotes_escapes_nothing(self):
+        # 050: v4.6.0's omarchy-models-warmup has SPINNER=('|' / - '\'). The reader took
+        # the \ to escape the quote, ran past the list and lost its place.
+        for text in (
+            "SPINNER=('|' / - '\\')\nwhile true; do\n  case $? in\n  0) break ;;\n  esac\ndone\nomarchy-pkg-drop a\n",
+            "x=${y:-'\\'}\nomarchy-pkg-drop a\n",
+        ):
+            self.assertEqual(self.read({"1.sh": text}), ({"a": (False, "1.sh")}, set()), text)
+
     def test_a_script_it_loses_its_place_in_is_unknown(self):
         for text in ("x='open\n", 'x="open\n', "cat <<EOF\nno end\n", "x=$(open\n", "if x; then\n", "fi\n", "y)\n", "x=${open\n", "[[ open\n", "case x in\n", "x=`open\nomarchy-pkg-drop a\n"):
             self.assertEqual(self.unread(text), {("1.sh",)}, text)
@@ -866,8 +968,11 @@ class Packages(unittest.TestCase):
             "tiny-dfr": (True, "1786137597.sh", "migrations/1785944594.sh"),
             "usbguard": (True, "1791769486.sh"),
             "yt6801-dkms": (True, "1788279117.sh"),
+            # 050: through a list a loop fills.
+            "kvantum": (True, "1785351479.sh"),
+            "kvantum-qt5": (True, "1785351479.sh"),
         }
-        self.assertEqual(impact.package_changes(migrations, set()), (expected, {("1785351479.sh",)}))
+        self.assertEqual(impact.package_changes(migrations, set()), (expected, set()))
 
     def test_a_missing_pacman_is_unknown(self):
         finding = impact.compare_packages(Path("target"), Path("home"), None, {})[0]
@@ -917,6 +1022,10 @@ class ReachedFiles(unittest.TestCase):
     def test_a_command_given_by_path_is_followed(self):
         self.command("omarchy-tool", "omarchy-pkg-drop a\n")
         self.assertEqual(self.read('"$OMARCHY_PATH/bin/omarchy-tool" go\n')[0], {"a": (True, "1.sh", "bin/omarchy-tool")})
+
+    def test_a_list_in_a_command_names_its_packages(self):
+        self.command("omarchy-tool", 'old=(a)\nomarchy-pkg-drop "${old[@]}"\n')
+        self.assertEqual(self.read("omarchy-tool\n"), ({"a": (True, "1.sh", "bin/omarchy-tool")}, set()))
 
     def test_a_command_reached_through_a_command_is_followed(self):
         self.command("omarchy-first", "omarchy-second\n")
@@ -1052,6 +1161,18 @@ class Edits(unittest.TestCase):
 
     def unknown(self, migration):
         return titles(self.findings(migration), "unknown")
+
+    def test_a_list_in_a_write_is_still_unknown(self):
+        # 050 reads lists for removals only. See the backlog's "Arrays in migration writes".
+        self.write(".config/app/app.conf")
+        for text in ('files=(~/.config/app/app.conf)\nrm "${files[@]}"\n', 'for p in ~/.config/app/app.conf; do files+=("$p"); done\nrm "${files[@]}"\n'):
+            self.assertEqual(impact.script_writes(text, self.home), ({}, [2]), text)
+
+    def test_a_backslash_in_single_quotes_escapes_nothing_for_writes_too(self):
+        # 050: the reader lost its place at '\', so the whole migration was unread.
+        self.write(".config/app/app.conf")
+        findings = self.findings("x=('|' '\\')\nrm ~/.config/app/app.conf\n")
+        self.assertEqual([(f.level, f.title) for f in findings], [("note", "migrations/1.sh may remove ~/.config/app/app.conf")])
 
     def test_sed_on_a_file_you_changed_is_a_note_with_the_line(self):
         self.write(".config/app/app.conf")
@@ -1610,6 +1731,9 @@ SHAPE_DEADLINES = {
     "defaults: shortcuts that could move": 10,  # 042: 47 -> 1.5
     "defaults: shortcuts that never move": 5,  # 042: 12.4 -> 0.5
     "migrations: patterns of many brackets": 2,  # 042: 6.1 -> 0.2
+    "migrations: a guard before a write": 5,  # 050: 12.6 -> 0.1
+    "package commands: a list dropped many times": 5,  # 050: 16.5 and 500 MB -> 0.1
+    "package commands: many lists of one long loop": 5,  # 050: 31.5 -> 0.1
 }
 
 
@@ -1959,6 +2083,8 @@ class BoundedReading(unittest.TestCase):
                 "x=~/a\n" + "".join(f"y=${{x##{'[a' * 1000}{i}}}\n" for i in range(n)) + "rm $y\n"
             ),
             "many short patterns": lambda n: "x=~/abc\n" + "".join(f"y=${{x##*{i}}}\n" for i in range(n)) + "rm $y\n",
+            # 050: a command's block words were dropped one copy at a time.
+            "a guard before a write": lambda n: "! " * n + "rm ~/.config/a\n",
         }
         # 043: the rest of a command was copied for every word, and for each bash, sh,
         # eval or pacman word that rest was scanned again, so one command of N such
@@ -1977,6 +2103,15 @@ class BoundedReading(unittest.TestCase):
             "a long command of omarchy pkg": lambda n: "omarchy pkg list " * n,
             "a long command of pacman": lambda n: "pacman -Q " * n,
             "a guard before a drop": lambda n: "! " * n + "omarchy-pkg-drop a\n",
+            # 050: each list's names, and each loop's words, would be read again for every
+            # drop of it, or every list it fills: N² names. They are capped at the length.
+            "a list dropped many times": lambda n: (
+                "x=(" + " ".join(f"p{i}" for i in range(n)) + ")\n" + 'omarchy-pkg-drop "${x[@]}"\n' * (n // 4)
+            ),
+            "many lists of one long loop": lambda n: (
+                "for p in " + " ".join(f"p{i}" for i in range(n)) + "; do :; done\n"
+                + "".join(f'x{i}+=("$p")\n' for i in range(n // 2))
+            ),
             "a long word of pacman names": lambda n: "bash -c '" + "pacman " * n + "'\n",
         }
         reached = {

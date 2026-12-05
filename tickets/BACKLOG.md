@@ -67,8 +67,6 @@ Paths already ruled out are not here; they are under
     it confuses.
   - One limit reads "The computed key key isn't the same in both versions": the
     computed key there is a bare variable named `key`.
-  - Removals it couldn't read: 1785351479, 1794330979 and 1795805414, and
-    `bin/omarchy-models-warmup` called from 1794931275 and 1796064502.
   - Writes it couldn't place: 1795441383 line 109 and 1795961905 line 16, beside
     the known 1791470456 and 1791723398 below.
 

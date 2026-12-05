@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- A removal of a list the migration fills with names now names those packages,
+  as "may remove". v4.6.0's 1795805414 drops `dell-xps13-sidecar-amps` this way,
+  and 1785351479 removes `kvantum` and `kvantum-qt5`. 0.3.11 sent both to be
+  checked by hand. A list filled any other way, such as from `$(...)` or
+  `mapfile`, is still `unknown`.
+- `'\'` in a list or a `${...}` no longer loses the reader's place. In shell a `\`
+  escapes nothing in single quotes. v4.6.0's `bin/omarchy-models-warmup` has one,
+  so 1794931275 and 1796064502, which reach it, were sent to be checked by hand.
+- A migration of many `!` guards no longer costs the square of its length to read
+  for edits.
+
 ## 0.3.11 (2026-12-05)
 
 - Releases are found by their git tags, not GitHub's Releases. Omarchy tagged
