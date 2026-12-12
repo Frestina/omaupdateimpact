@@ -371,7 +371,7 @@ Its notes have these groups:
 
 | `group` | What its notes are |
 | --- | --- |
-| `Migrations that ran` | The pending migrations that ran, as `items`. |
+| `Migrations that ran` | How many of the pending migrations ran. Its evidence names each. |
 | `Migrations still pending` | A migration that hasn't run. It can wait for something, as one that exits 75 does. |
 | `Removals that held` | A "will remove" that went, and a "may remove" either way. |
 | `Removals still waiting` | A "will remove" still installed while the migration that removes it hasn't run. |
@@ -441,11 +441,6 @@ A removal's evidence is its `[ALPM] removed` line in `/var/log/pacman.log`, as
         "~/.local/state/omarchy/migrations/1700000003.sh"
       ],
       "detail": "",
-      "items": [
-        "migrations/1700000001.sh",
-        "migrations/1700000002.sh",
-        "migrations/1700000003.sh"
-      ],
       "fix": "",
       "partial": false,
       "reason": null,

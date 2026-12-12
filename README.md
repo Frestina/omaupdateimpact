@@ -237,8 +237,9 @@ asks the network nothing. It checks:
 
 It exits 0 when every prediction held, 1 when the report missed something or got it
 wrong, 2 with no prediction for the installed version, and 3 when something
-couldn't be checked. Exit 1 looks like a bug in this tool: please report it with the
-evidence it prints.
+couldn't be checked. Exit 1 looks like a bug in this tool, unless it names a package
+you removed yourself after the check. Otherwise, please report it with the evidence
+it prints.
 
 Its limits:
 

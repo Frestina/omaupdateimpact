@@ -292,7 +292,10 @@ class After(AfterCase):
         document, code, _ = self.after()
         self.assertEqual((document["result"], code), ("attention", 1))
         [wrong] = self.findings(document, "attention")
-        self.assertEqual(wrong["title"], "The update removed fictional-player, which the report didn't predict.")
+        # Not "the update removed it": it may have been removed by hand since the prediction was made.
+        self.assertEqual(wrong["title"],
+                         "fictional-player was removed after the prediction was made, and the report didn't predict it.")
+        self.assertIn("If you removed it yourself, ignore this.", wrong["fix"])
         # The log's line after the prediction was made, not pacman -Qq.
         self.assertEqual(wrong["evidence"], [f"{self.log}:4"])
         self.assertIn("omarchy pkg add fictional-player", wrong["fix"])
@@ -317,7 +320,11 @@ class After(AfterCase):
         document, code, _ = self.after()
         self.assertEqual((document["result"], code), ("clear", 0))
         self.assertIn("migrations/1700000003.sh hasn't run yet.", self.titles(document, "note", "migrations"))
-        self.assertIn("2 pending migrations ran.", self.titles(document, "note", "migrations"))
+        [ran] = [f for f in self.findings(document, "note") if f["group"] == "Migrations that ran"]
+        self.assertEqual(ran["title"], "2 pending migrations ran.")
+        # A count, not a list: a real update can run hundreds. The evidence still names each.
+        self.assertNotIn("items", ran)
+        self.assertEqual(len(ran["evidence"]), 2)
 
     def test_an_edited_file_changed_didnt_or_went(self):
         write(self.home, {".config/fictional-app/theme.conf": "style = light\n"})
@@ -453,7 +460,7 @@ class Unread(AfterCase):
         document, code, _ = self.after()
         self.assertEqual(code, 1)
         self.assertEqual(self.titles(document, "attention"),
-                         ["The update removed fictional-player, which the report didn't predict."])
+                         ["fictional-player was removed after the prediction was made, and the report didn't predict it."])
 
 
 class Report(AfterCase):
@@ -487,7 +494,8 @@ class Report(AfterCase):
         self.update()
         out, code = self.text("--all")
         self.assertEqual(code, 0)
-        self.assertIn("Migrations that ran", out)
+        self.assertIn("Migrations that ran\n    - 3 pending migrations ran.\n\n", out)
+        self.assertNotIn("migrations/1700000001.sh", out)
         self.assertTrue(out.rstrip().endswith("Every prediction held."))
 
 

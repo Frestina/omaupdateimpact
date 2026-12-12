@@ -59,6 +59,10 @@ prediction becomes a bug report with its evidence.
   - `pacman -Qq` failing: packages `unknown`, exit 3
   - no prediction for the installed version: exit 2, naming the releases that have
     one
+- **Review follow-ups.** An unpredicted removal says it was removed after the
+  prediction, not that the update removed it, and says what to do if you removed it
+  yourself. The README's exit 1 line says the same. "Migrations that ran" is a count,
+  without one item per migration.
 - **A real run.** Before updating, if an update is out while this ticket is
   worked, run the check on this machine and then `--after` once updated. If none
   is out, say so and leave it for the next update. Don't update the machine to
@@ -84,6 +88,10 @@ prediction becomes a bug report with its evidence.
       network, by `--after`.
 - [x] The README describes `--after` and its limits.
 - [x] A real run, or the reason there wasn't one.
+- [x] An unpredicted removal of a package installed by choice doesn't say the update
+      removed it, and its fix covers a removal you made yourself. A test holds the
+      title.
+- [x] "Migrations that ran" has no `items`, and `--all` prints it in one line.
 - [x] `tests/run` passes.
 
 ## The real run

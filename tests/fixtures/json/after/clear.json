@@ -53,11 +53,6 @@
         "~/.local/state/omarchy/migrations/1700000003.sh"
       ],
       "detail": "",
-      "items": [
-        "migrations/1700000001.sh",
-        "migrations/1700000002.sh",
-        "migrations/1700000003.sh"
-      ],
       "fix": "",
       "partial": false,
       "reason": null,

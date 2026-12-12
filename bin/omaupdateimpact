@@ -3909,8 +3909,8 @@ def after_migrations(prediction, already_run, checked):
             "migrations",
             NOTE,
             f"{counted(len(ran), 'pending migration')} ran.",
+            # A count is enough: 4.5.0 to 4.6.1 is 432 of them. The evidence still names each.
             [f"~/{STATE}/{name}" for name in ran],
-            items=[f"migrations/{name}" for name in ran],
             group="Migrations that ran",
         ))
     for name in pending:
@@ -4037,9 +4037,14 @@ def after_packages(prediction, when, already_run, installed, checked):
             findings.append(Finding(
                 "packages",
                 ATTENTION,
-                f"The update removed {package}, which the report didn't predict.",
+                # The prediction can be hours old, and --after days after the update, so you may have removed it.
+                f"{package} was removed after the prediction was made, and the report didn't predict it.",
                 evidence(package),
-                fix=bug(f"To bring it back, run omarchy pkg add {package} (aur-add for an AUR package)."),
+                fix=(
+                    "If you removed it yourself, ignore this. If the update did, this looks like a bug in "
+                    "omaupdateimpact: report it with the evidence. To bring it back, run "
+                    f"omarchy pkg add {package} (aur-add for an AUR package)."
+                ),
             ))
     return findings
 

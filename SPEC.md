@@ -820,10 +820,11 @@ Every run on this machine that compares two trees keeps what it predicted in the
 release's cache folder, as `.omaupdateimpact-prediction.json`. That is any run
 whose document is `clear`, `attention` or `incomplete`, from a terminal or the
 plugin, with or without a tag. A run with `--root` or `--target` keeps nothing, as
-those trees aren't this machine's update. Nor does a run on a tag that is already
-installed, or older than what is, as the "no update" check matches them: after the
-update, `omaupdateimpact v4.6.1` would otherwise replace the real prediction with
-one of the release against itself. The file is written whole and then moved
+those trees aren't this machine's update. A tag that is already installed has no
+update, so it compares nothing. A tag older than what is installed is still
+compared, as a tag argument is a choice, but it keeps nothing: no update goes back
+to it, and on 4.6.1, `omaupdateimpact v4.6.0` would otherwise replace v4.6.0's
+prediction with one made after that update. The file is written whole and then moved
 into place, as the notes are, and each run replaces it, so the last check before
 the update is the one that counts. The plugin checks every 6 hours by default, so
 nobody has to remember to save one.
