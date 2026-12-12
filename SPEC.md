@@ -115,7 +115,9 @@ tag argument of any other shape is exit 2 before anything else happens, even wit
 
 If the target is what's installed, it says so, names any newer release on another
 channel, and exits 0: there is no update. Nothing is downloaded. If the list of
-tags can't be fetched, it says so and still exits 0.
+tags can't be fetched, it says so and still exits 0. When a prediction for the
+installed release is kept, it also says that `--after` checks it. See
+[Checking the prediction](#checking-the-prediction).
 
 The same goes when what's installed is newer than the channel's target, as it is
 for someone who moved from rc to stable, or when Omarchy ships a release before
@@ -806,10 +808,103 @@ would name, so the golden files write it as `/fictional`. `python3 -m tests.gold
 for every result, and one with a reviewed finding, for the plugin's tests. The doc
 shows three of them.
 
+## Checking the prediction
+
+A report is a prediction. After the update, `--after` compares it with what
+happened, so a wrong one is found rather than trusted. It proves the tool right or
+finds its bugs, and each miss is a test case.
+
+### What is kept
+
+Every run on this machine that compares two trees keeps what it predicted in the
+release's cache folder, as `.omaupdateimpact-prediction.json`. That is any run
+whose document is `clear`, `attention` or `incomplete`, from a terminal or the
+plugin, with or without a tag. A run with `--root` or `--target` keeps nothing, as
+those trees aren't this machine's update. The file is written whole and then moved
+into place, as the notes are, and each run replaces it, so the last check before
+the update is the one that counts. The plugin checks every 6 hours by default, so
+nobody has to remember to save one.
+
+It holds:
+
+- when it was made, the installed version, the target and the tool's version
+- the run's `--json` document
+- the names of the pending migrations
+- the installed packages, from `pacman -Qq`, and those installed as dependencies,
+  from `pacman -Qdq`
+- a SHA-256 of each file of yours an edit note names, or that it is missing, for
+  at most 1,000 files. A file over 10 MiB, one that can't be read, or one past
+  that count, is kept as unread.
+
+It stays in the tool's own cache, on this machine, like everything else there. A
+prune that removes the release removes its prediction with it.
+
+### What `--after` checks
+
+`--after` reads the prediction kept for the installed version, as
+`omarchy-version` gives it and as the "no update" check matches a tag to a
+package. It downloads nothing and makes no request, and it holds a shared lock on
+the release while it reads, as a check does. It takes no tag, and with
+`--root`, `--target`, `--ack` or `--unack` it is bad usage. With no prediction for
+the installed version, it is exit 2 and says which releases have one.
+
+- **The same release.** The installed `default/hypr` and `migrations` must match
+  the release that was compared, file by file. A difference means the package isn't
+  the tag, so the predictions may be wrong, and it is `unknown` with the files. The
+  rest of the tree isn't compared: the package leaves out the repository's own
+  files and adds others. In 4.6.1, `omarchy-debug` and two more commands ship in
+  `/usr/bin` from `omarchy-settings`, `etc` is installed as `etc-overrides`, and
+  the themes gain their backgrounds.
+- **Migrations.** Each migration that was pending is now in
+  `~/.local/state/omarchy/migrations`, or still pending. Still pending is a note,
+  as a migration can wait for something with exit 75, as 4.6.1's do.
+- **Packages.** A package that was installed and isn't now was removed. A
+  removal the report said "will remove" that happened held. One still installed is
+  wrong, and needs attention. A "may remove" either way held. A removal the report
+  didn't predict is a miss, and needs attention, unless the package was installed
+  as a dependency: then it is a note, as the update's orphan cleanup removes those
+  and the report can't predict it (see the README's limits). The evidence is the
+  `[ALPM] removed` line in `/var/log/pacman.log` after the prediction was made,
+  and `pacman -Qq` when that line isn't there. A removal the report couldn't read
+  (`unknown`) is listed as what it turned out to be. If `pacman -Qq` fails now,
+  or failed when the prediction was made, packages are `unknown`.
+- **Edits.** Each file an edit note named has changed, is unchanged, or was
+  removed, by its SHA-256. These are notes, as edits were only ever "looks like".
+  A file kept as unread is `unknown`.
+
+Bindings, commands and plugins aren't checked. Commands and default bindings come
+from the release's files, which the first check covers. Whether a clash fires
+would mean asking the running Hyprland; see the backlog.
+
+### Its report and exit codes
+
+The report goes as the check's: the two versions and when the prediction was made,
+what was checked, what the report got wrong, a count of what held, the limits, and
+the closing line. A wrong prediction says it looks like a bug in this tool, with
+the evidence to report.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every prediction held |
+| 1 | The report missed something or got it wrong |
+| 2 | No verdict: bad usage, no prediction for the installed version, or a crash |
+| 3 | Nothing was wrong, but something couldn't be checked |
+
+`--after --json` prints one document, with the same `schemaVersion`, `"mode":
+"after"`, and a `result` of `clear`, `attention`, `incomplete` or `failed`, as above.
+Its findings have the same fields as the check's, notes have a `group`, and its
+checks are `release`, `migrations`, `packages` and `edits`. `docs/json.md` describes it. The check's
+`noUpdate` document gains `prediction`: when the prediction for the installed
+version was made, or `null` with none. Both are additions, so `schemaVersion` stays
+1.
+
+The plugin doesn't run `--after` yet. See the backlog.
+
 ## Files
 
 - `~/.cache/omaupdateimpact/<tag>`: unpacked releases, each with its notes as
-  `.omaupdateimpact-notes.md`. No release file has that name. `XDG_CACHE_HOME`
+  `.omaupdateimpact-notes.md`, and the last prediction made for it as
+  `.omaupdateimpact-prediction.json`. No release file has either name. `XDG_CACHE_HOME`
   replaces `~/.cache` unless it's empty. After a download, the release it fetched and the
   newest other one by version stay, and the rest go. So an older release someone
   asks for is not removed before it's read. Nor is one that another run is

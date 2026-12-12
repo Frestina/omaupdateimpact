@@ -14,10 +14,13 @@ Paths already ruled out are not here; they are under
   which says more than `qmllint`'s general warnings, and it needs no Omarchy
   machine. The catalog listed 6196 plugins on 2026-10-31, so the audience is
   large. Waits until the plugin check is solid on real releases.
-- **Check the prediction afterwards.** After an update, compare what was reported
-  with what happened: did those packages go, did that clash fire? It proves the
-  tool right or finds its bugs, and could feed a test corpus. Waits for 0.1.0,
-  since it needs a stored report and a post-update hook.
+- **The panel shows `--after`.** After an update restarts the shell, the panel
+  could say "Your update to v4.6.1 did what was predicted", or what it got wrong.
+  Waits for `--after` (057) to prove itself on a real update from a terminal.
+- **Whether a clash fires.** `--after` doesn't check bindings, as the defaults come
+  from the release's files. `hyprctl binds` could show whether a predicted clash
+  really fires, and what a computed key turned out to be. That asks the running
+  Hyprland, a new kind of input. Waits for `--after` (057).
 - **A pre-update nudge.** If Omarchy gains a pre-update hook, an optional hook
   could show the result before the update starts. Blocked on upstream
   ([PR #10398](https://github.com/omacom/omarchy/pull/10398)). Worth commenting on
@@ -76,6 +79,11 @@ Paths already ruled out are not here; they are under
   report named also happened, and nothing installed by choice went. Predicting
   these means working out pacman's dependency graph after the removals. Waits for
   a report that one mattered.
+- **Commands a package ships elsewhere.** The package for 4.6.1 puts
+  `omarchy-debug`, `omarchy-debug-idle` and `omarchy-upload-log` in `/usr/bin`,
+  from `omarchy-settings`, though the tag has them in `bin`. A command that leaves
+  `bin` in a later tag but still ships in `/usr/bin` would read as deleted: a false
+  alarm, not a miss. Waits for a real report.
 - **Writes made by release commands.** The edits check reads only the migration, so
   `omarchy-bar put`, `omarchy-mise-install` or `mise settings unset` editing your
   files isn't seen. The packages check already follows `bin` commands; the same walk
