@@ -265,7 +265,10 @@ the release took too long, so nothing was compared. `--ack` and `--unack` run th
 same comparison, so they stop the same way and write nothing.
 
 - **Bindings:** your bindings against both versions of the defaults. Flags clashes
-  and shortcuts you turned off that come back, and lists the rest as notes.
+  and shortcuts you turned off that come back, and lists the rest as notes. A new
+  default on a switch, such as a lid closing (`switch:on:Lid Switch`), isn't a
+  shortcut, so the list of new default shortcuts leaves it out. v4.6.1 adds two, for
+  `gpio-keys`. One that lands on a switch you bound is still a clash.
 - **Packages:** installed packages removed by migrations you haven't run yet. A
   removal it can't read, such as `"${targets[@]}"`, is reported as unknown. See
   [Reading migrations](#reading-migrations).
