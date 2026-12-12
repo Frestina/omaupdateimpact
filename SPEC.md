@@ -988,6 +988,10 @@ that is shown as "couldn't check", with the last line of stderr.
   one icon's box, so a mark there would shrink the glyph. A shell from before 4.5.0
   has no `labelText`, and assigning it would fail the whole icon, so there the mark
   stays in `text`. On a vertical bar the mark is a badge under the glyph.
+- From Omarchy 4.6.0 the button widens its own slot by the label (`labelExtent`),
+  so the widget keeps one icon's slot there. Widening it as well left a gap beside
+  the icon. An older button keeps one icon's slot whatever it holds, so there the
+  widget widens it with the mark's length.
 - The count is the attention findings that aren't reviewed, as `result` counts them.
 - `attention` with checks that didn't run in full shows as attention. The panel
   lists the limits.

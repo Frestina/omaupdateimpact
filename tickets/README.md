@@ -107,3 +107,4 @@ when.
 | 049 | [Find releases by their tags](049-releases-from-tags.md) | 048 | done |
 | 052 | [The demo shell keeps its own socket](052-demo-shell-socket.md) | 051 | done |
 | 053 | [Release 0.3.12](053-release-0-3-12.md) | 050, 051, 052 | done |
+| 054 | [No gap beside the bar icon's mark](054-mark-slot-gap.md) | 053 | done |

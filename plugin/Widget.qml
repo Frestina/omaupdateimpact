@@ -261,7 +261,11 @@ Panel {
     Component.onCompleted: {
       if (hasLabel) button.labelText = Qt.binding(function() { return button.sideMark }) // qmllint disable missing-property
     }
-    slotSize: root.barIconSlot * (sideMark !== "" ? 1.1 + 0.5 * sideMark.length : 1)
+    // From Omarchy 4.6.0 the button widens its own slot by the label (labelExtent),
+    // so widening it here too would leave a gap beside the icon. An older button
+    // keeps one icon's slot whatever it holds, so there it widens with the mark.
+    readonly property bool widensForLabel: "labelExtent" in button
+    slotSize: root.barIconSlot * (sideMark !== "" && !widensForLabel ? 1.1 + 0.5 * sideMark.length : 1)
     foreground: root.iconColour(root.barView.colour)
     useActiveColor: false
     tooltipText: root.opened ? "" : root.tooltipText

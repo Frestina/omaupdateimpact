@@ -297,6 +297,17 @@ class States(unittest.TestCase):
         self.assertIn("if (hasLabel) button.labelText = Qt.binding(", button)
         self.assertNotRegex(button, r"(?m)^\s*labelText\s*:")
 
+    def test_the_slot_widens_for_the_mark_only_where_the_button_doesnt(self):
+        # From 4.6.0 BarIconButton adds labelExtent to its own width, so widening the
+        # slot for the mark as well left a gap beside the icon. Older buttons keep
+        # one icon's slot, so there the widget still widens it.
+        widget = (PLUGIN / "Widget.qml").read_text()
+        button = widget.split("BarIconButton {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertIn('readonly property bool widensForLabel: "labelExtent" in button', button)
+        self.assertIn('slotSize: root.barIconSlot * (sideMark !== "" && !widensForLabel ? 1.1 + 0.5 * sideMark.length : 1)',
+                      button)
+        self.assertEqual(len(re.findall(r"(?m)^\s*slotSize\s*:", button)), 1)
+
     def test_newer_releases_that_couldnt_be_fetched(self):
         doc = json.loads(golden("no-update")[0])
         doc["newer"], doc["newerProblem"] = None, "Couldn't check for newer releases on other channels."
