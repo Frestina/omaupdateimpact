@@ -74,7 +74,7 @@ when.
 | 026 | [Follow function arguments into migration writes](026-function-arguments-in-writes.md) | 017 | done |
 | 050 | [Read removals from a list the migration fills](050-removals-from-arrays.md) | 049 | done |
 | 051 | [Small fixes from 4.6.0's report](051-small-fixes-from-4-6-0.md) | 050 | done |
-| 057 | [Check the prediction after the update](057-check-the-prediction.md) | 056 | todo |
+| 057 | [Check the prediction after the update](057-check-the-prediction.md) | 056 | done |
 
 ### M4 Plugin: on the desktop and in the marketplace
 

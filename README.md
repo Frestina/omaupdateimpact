@@ -175,6 +175,7 @@ omaupdateimpact --all           # every note, not only how many there are
 omaupdateimpact --ack 3344d3a   # you've seen that finding and it's fine
 omaupdateimpact --unack 3344d3a # it counts again
 omaupdateimpact --json          # one JSON document, for scripts: see docs/json.md
+omaupdateimpact --after         # after the update: did the report get it right?
 ```
 
 ![A terminal running omaupdateimpact on a made-up machine](docs/demo.svg)
@@ -210,6 +211,47 @@ run is never clear.
 
 With `--all`, the notes are listed under a heading for each kind, such as "Shortcuts
 that move", each on a short line with more under it.
+
+## After the update
+
+A report is a prediction. `omaupdateimpact --after` checks it against what the
+update did, so a wrong one is found rather than trusted.
+
+Each check that compares this machine with an update keeps what it predicted in the
+release's cache folder, as `.omaupdateimpact-prediction.json`. The last check before
+the update is the one that counts. A check with `--root` or `--target` keeps none,
+and nor does one of a release older than what's installed. The prediction holds the
+report, the pending migrations, the installed packages, and a SHA-256 of each file
+an edit note named. It stays in the cache and leaves only with its release.
+
+`--after` reads the prediction for the installed version. It downloads nothing and
+asks the network nothing. It checks:
+
+- **The release:** the installed `default/hypr` and `migrations` must be the files
+  the report read. If they differ, every prediction may be off, and it says so.
+- **Migrations:** each that was pending ran, or is still pending. A migration can
+  wait for something and run on a later update.
+- **Packages:** what "will remove" removed, and what went that the report didn't
+  predict. The evidence is the `[ALPM] removed` line in `/var/log/pacman.log`.
+- **Edits:** each file an edit note named changed, didn't, or went.
+
+It exits 0 when every prediction held, 1 when the report missed something or got it
+wrong, 2 with no prediction for the installed version, and 3 when something
+couldn't be checked. Exit 1 looks like a bug in this tool: please report it with the
+evidence it prints.
+
+Its limits:
+
+- Bindings, commands and plugins aren't checked. The default bindings and commands
+  come from the release's files, which the first check covers. Whether a clash
+  fires would mean asking the running Hyprland.
+- Only `default/hypr` and `migrations` are compared with the release. The package
+  leaves out some of the repository's files and adds others, so the rest differs
+  anyway.
+- A package that went after a migration whose removals the report couldn't read is
+  a note, as it may have been that migration's.
+- A file over 10 MiB, one it couldn't read, or one past the first 1,000 isn't kept,
+  so whether it changed isn't known.
 
 ## What it checks
 
@@ -297,7 +339,8 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
   of them turns off can still be reported as a clash, which is a false alarm.
 - The update ends by removing packages that were only installed for others and
   that nothing needs any more. Those aren't in the report. From 4.5.0 to 4.6.0
-  that was 32 packages on one machine, none of them installed by choice.
+  that was 32 packages on one machine, none of them installed by choice. `--after`
+  lists those removals as notes.
 - A reason comes only from a change the notes list with its pull request. A package
   counts only in a change that removes or replaces something. One that names a
   package by another spelling, such as "Xournal++" for `xournalpp`, isn't found. A
@@ -309,7 +352,8 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
 
 It reads your config, so here is what it does with it.
 
-- **It changes nothing.** The only thing it writes is its cache. `--ack`, and "Mark
+- **It changes nothing.** The only thing it writes is its cache, the prediction for
+  `--after` included. `--ack`, and "Mark
   reviewed" in the panel, add a line to `~/.config/omaupdateimpact/reviewed`.
   `--unack`, and "Undo", take one out. "Copy for agent" in the panel puts a prompt
   on your clipboard. `./install.sh` adds one link, and with `--menu` one menu row. Each happens only
@@ -324,8 +368,9 @@ It reads your config, so here is what it does with it.
 - **`GITHUB_TOKEN` goes to `api.github.com` only.** It isn't sent to the archive or
   on a redirect, and it is never printed.
 - **The commands it runs are your own.** It runs `omarchy-version`,
-  `omarchy-version-channel`, `pacman -Qq` and, if you have it, `qmllint`. They come
-  from your system, never from a release. `qmllint` reads QML and doesn't run it.
+  `omarchy-version-channel`, `pacman -Qq`, `pacman -Qdq` and, if you have it,
+  `qmllint`. They come from your system, never from a release. `qmllint` reads QML
+  and doesn't run it.
 - **A check that didn't run is never shown as clear.** It is named in the report, and
   the exit code isn't 0.
 

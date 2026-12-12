@@ -820,7 +820,10 @@ Every run on this machine that compares two trees keeps what it predicted in the
 release's cache folder, as `.omaupdateimpact-prediction.json`. That is any run
 whose document is `clear`, `attention` or `incomplete`, from a terminal or the
 plugin, with or without a tag. A run with `--root` or `--target` keeps nothing, as
-those trees aren't this machine's update. The file is written whole and then moved
+those trees aren't this machine's update. Nor does a run on a tag that is already
+installed, or older than what is, as the "no update" check matches them: after the
+update, `omaupdateimpact v4.6.1` would otherwise replace the real prediction with
+one of the release against itself. The file is written whole and then moved
 into place, as the notes are, and each run replaces it, so the last check before
 the update is the one that counts. The plugin checks every 6 hours by default, so
 nobody has to remember to save one.
@@ -830,11 +833,14 @@ It holds:
 - when it was made, the installed version, the target and the tool's version
 - the run's `--json` document
 - the names of the pending migrations
+- each removal it predicted: the package, "will" or "may", and the migration. These
+  come from the same findings, kept as data so `--after` never reads a title.
 - the installed packages, from `pacman -Qq`, and those installed as dependencies,
   from `pacman -Qdq`
 - a SHA-256 of each file of yours an edit note names, or that it is missing, for
   at most 1,000 files. A file over 10 MiB, one that can't be read, or one past
-  that count, is kept as unread.
+  that count, is kept as unread. A folder is kept as there, as it can't be hashed.
+  A wildcard's matches are files, each kept on its own.
 
 It stays in the tool's own cache, on this machine, like everything else there. A
 prune that removes the release removes its prediction with it.
@@ -860,17 +866,24 @@ the installed version, it is exit 2 and says which releases have one.
   as a migration can wait for something with exit 75, as 4.6.1's do.
 - **Packages.** A package that was installed and isn't now was removed. A
   removal the report said "will remove" that happened held. One still installed is
-  wrong, and needs attention. A "may remove" either way held. A removal the report
+  wrong, and needs attention, once its migration has run. While that migration is
+  still pending, the removal waits with it, and is a note. A "may remove" either way
+  held. A removal the report
   didn't predict is a miss, and needs attention, unless the package was installed
   as a dependency: then it is a note, as the update's orphan cleanup removes those
   and the report can't predict it (see the README's limits). The evidence is the
   `[ALPM] removed` line in `/var/log/pacman.log` after the prediction was made,
   and `pacman -Qq` when that line isn't there. A removal the report couldn't read
-  (`unknown`) is listed as what it turned out to be. If `pacman -Qq` fails now,
+  (`unknown`) is listed as what it turned out to be: when a migration it couldn't
+  read has since run, a removal nobody predicted, of a package installed by choice,
+  is a note under "Removed where it couldn't read", naming those migrations. It may
+  have been theirs, and the report said it couldn't tell, so it isn't a miss.
+  Without such a migration it stays a miss. If `pacman -Qq` fails now,
   or failed when the prediction was made, packages are `unknown`.
 - **Edits.** Each file an edit note named has changed, is unchanged, or was
-  removed, by its SHA-256. These are notes, as edits were only ever "looks like".
-  A file kept as unread is `unknown`.
+  removed, by its SHA-256. A folder is still there or was removed. These are
+  notes, as edits were only ever "looks like". A file kept as unread is
+  `unknown`.
 
 Bindings, commands and plugins aren't checked. Commands and default bindings come
 from the release's files, which the first check covers. Whether a clash fires

@@ -1048,7 +1048,7 @@ class Findings(unittest.TestCase):
                          ["model: root.notesOpen ? root.noteGroups : []",
                           "model: root.isOpen(group.modelData) ? group.modelData.notes : []"])
         # As the text report calls them.
-        self.assertIn("print(f\"\\n{painted('Worth knowing', BOLD)}\")", (ROOT / "bin/omaupdateimpact").read_text())
+        self.assertIn('def print_notes(notes, title="Worth knowing"):', (ROOT / "bin/omaupdateimpact").read_text())
 
     def test_every_row_that_opens_has_its_arrow_on_the_right(self):
         widget = (PLUGIN / "Widget.qml").read_text()

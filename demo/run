@@ -310,7 +310,7 @@ def session(document, theme_name, open_first=False):
         sys.exit(f"demo: {socket} exists, and the demo shell would take it. Stop the shell that has it, or delete it.")
     state = Path(tempfile.mkdtemp(prefix=PREFIX, dir=runtime))
     home = state / "home"
-    shell = None
+    shell = log = None
     workspace = hypr("activeworkspace")["id"]
     try:
         fictional_home(home, omarchy, document, open_first)
@@ -348,6 +348,8 @@ def session(document, theme_name, open_first=False):
             except subprocess.TimeoutExpired:
                 os.killpg(shell.pid, signal.SIGKILL)
                 shell.wait()
+        if log:
+            log.close()
         try:
             go_to(workspace)
             print(f"demo: back on workspace {workspace}")

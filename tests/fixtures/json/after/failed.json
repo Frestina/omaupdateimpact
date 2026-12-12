@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "mode": "after",
+  "result": "failed",
+  "reason": "Can't check the prediction: none is kept for Omarchy 1.4.0-1. These releases have one: v1.3.0. A check before the update keeps one.",
+  "unreachable": false
+}

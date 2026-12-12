@@ -72,16 +72,24 @@ prediction becomes a bug report with its evidence.
 
 ## Done when
 
-- [ ] A run with an update keeps the prediction in the release's cache folder, with
+- [x] A run with an update keeps the prediction in the release's cache folder, with
       what the spec lists, and `--root` and `--target` runs keep none.
-- [ ] `--after` checks the release, migrations, packages and edits as the spec says,
+- [x] `--after` checks the release, migrations, packages and edits as the spec says,
       with the exit codes in its table.
-- [ ] `--after --json` and the `noUpdate` document's `prediction` match
+- [x] `--after --json` and the `noUpdate` document's `prediction` match
       `docs/json.md`, with golden files.
-- [ ] Every test listed in Scope passes, and each one that tests a rule fails
+- [x] Every test listed in Scope passes, and each one that tests a rule fails
       without it.
-- [ ] Nothing is written outside the cache, and nothing is requested over the
+- [x] Nothing is written outside the cache, and nothing is requested over the
       network, by `--after`.
-- [ ] The README describes `--after` and its limits.
-- [ ] A real run, or the reason there wasn't one.
-- [ ] `tests/run` passes.
+- [x] The README describes `--after` and its limits.
+- [x] A real run, or the reason there wasn't one.
+- [x] `tests/run` passes.
+
+## The real run
+
+No update was out on 2026-12-12: 4.6.1-1 is the newest on stable, and the check
+says there is no update. So no prediction was kept, and the run before and after an
+update waits for the next one. On the real files, the installed `default/hypr` and
+`migrations` match the cached v4.6.1, all 504 files, so the release check would
+pass. `pacman.log` has no removal after the 20:04 update, as the reviewer found.

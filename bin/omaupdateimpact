@@ -24,12 +24,24 @@ def wants_json(argv):
     return False
 
 
-def failure(reason, unreachable=False):
+def wants_after(argv):
+    """Whether --after was asked for, read before argparse as wants_json is. Only --after starts --af."""
+    for arg in argv:
+        if arg == "--":
+            return False
+        if len(arg) > 3 and "--after".startswith(arg):
+            return True
+    return False
+
+
+def failure(reason, unreachable=False, after=False):
     """The --json document for a run that ends in exit 2.
 
     unreachable says no answer came from GitHub at all, so the plugin can wait for the network.
+    A run of --after says so, as all its documents do.
     """
-    return {"schemaVersion": SCHEMA_VERSION, "result": "failed", "reason": reason, "unreachable": unreachable}
+    mode = {"mode": "after"} if after else {}
+    return {"schemaVersion": SCHEMA_VERSION, **mode, "result": "failed", "reason": reason, "unreachable": unreachable}
 
 
 # Before the other imports, and this file must still parse on an old Python, or it
@@ -41,7 +53,7 @@ if sys.version_info < (3, 11, 4):
     if wants_json(sys.argv[1:]):
         import json
 
-        print(json.dumps(failure(reason), indent=2))
+        print(json.dumps(failure(reason, after=wants_after(sys.argv[1:])), indent=2))
     sys.exit(2)
 
 import argparse
@@ -49,6 +61,7 @@ import bisect
 import contextlib
 import contextvars
 import dataclasses
+import datetime
 import errno
 import fcntl
 import fnmatch
@@ -230,6 +243,21 @@ REPORT_WIDTH = 88
 KEPT_SPACE = "\xa0"
 # The release notes, kept in the release's folder in the cache. No release file has this name.
 NOTES = ".omaupdateimpact-notes.md"
+# What a check predicted, kept in the release's folder for --after. See SPEC.md, "Checking the prediction".
+PREDICTION = ".omaupdateimpact-prediction.json"
+PACMAN_LOG = Path("/var/log/pacman.log")
+MOST_KEPT_FILES = 1000
+# What --after checks, and what it counts for its "Checked" line.
+AFTER_CHECKS = {
+    "release": ("files",),
+    "migrations": ("pendingMigrations",),
+    "packages": ("packages", "removed"),
+    "edits": ("files",),
+}
+# The parts of a release that must be what the package installed. The rest of the tree isn't the tag's.
+RELEASE_PARTS = ["default/hypr", "migrations"]
+REMOVED_LINE = re.compile(r"\[([^\]]+)\] \[ALPM\] removed (\S+) \(")
+STATE = ".local/state/omarchy/migrations"
 # A change as GitHub lists it in the notes: what changed, who changed it, and where.
 NOTE_ENTRY = re.compile(r"\s*[-*] (.+?) by @[\w-]+(?:, @[\w-]+)* in (\S+)\s*")
 # A change that names a package is why it goes only when it starts this way. Others fix or add it.
@@ -3332,16 +3360,16 @@ def no_update(version, tag, channel, cache, tags=None):
     except DOWNLOAD_ERRORS as error:
         reason = f" {error}" if isinstance(error, (RateLimited, TokenRejected)) else ""
         problem = f"Couldn't check for newer releases on other channels.{reason}"
-        return document("noUpdate", version, channel, tag, newer=None, newerProblem=problem)
-    return document("noUpdate", version, channel, tag, newer=newer, newerProblem=None)
+        return document("noUpdate", version, channel, tag, newer=None, newerProblem=problem, prediction=made(cache, version))
+    return document("noUpdate", version, channel, tag, newer=newer, newerProblem=None, prediction=made(cache, version))
 
 
-def check_states(findings):
+def check_states(findings, checks=CHECKS):
     """Whether each check ran, ran in part or didn't run. Not running outranks running in part."""
     unknown = [finding for finding in findings if finding.level == UNKNOWN]
     not_run = {finding.check for finding in unknown if not finding.partial}
     in_part = {finding.check for finding in unknown if finding.partial}
-    return {check: DIDNT_RUN if check in not_run else RAN_IN_PART if check in in_part else RAN for check in CHECKS}
+    return {check: DIDNT_RUN if check in not_run else RAN_IN_PART if check in in_part else RAN for check in checks}
 
 
 def compared(version, channel, name, path, checked, findings):
@@ -3440,10 +3468,10 @@ def print_section(title, found, colour, hint=""):
             print_finding(finding)
 
 
-def print_notes(notes):
+def print_notes(notes, title="Worth knowing"):
     """Every note, under its group's heading, in the order the groups first come."""
     if notes:
-        print(f"\n{painted('Worth knowing', BOLD)}")
+        print(f"\n{painted(title, BOLD)}")
         groups = {}
         for note in notes:
             groups.setdefault(note.group or "Other", []).append(note)
@@ -3507,25 +3535,32 @@ def print_no_update(document):
     for release in document["newer"] or []:
         tag = release["tag"]
         print(f"Newer on the {release['channel']} channel: {tag}. To check it: omaupdateimpact {tag}")
+    if document["prediction"]:
+        print(
+            f"A prediction for {document['installed']} was kept {shown_time(document['prediction'])}. "
+            "To check what the update did: omaupdateimpact --after"
+        )
 
 
 def print_document(document, options):
     """Print a document as JSON, or as text. A failure has already said why on stderr."""
     if options.json:
         print(json.dumps(document, indent=2, default=Finding.data))
+    elif document.get("mode") == "after" and document["result"] != "failed":
+        print_after(document, options.all)
     elif document["result"] == "noUpdate":
         print_no_update(document)
     elif document["result"] != "failed":
         print_report(document, options.all)
 
 
-def fail(what, error, debug):
+def fail(what, error, options):
     """Explain a failure on one line, with the traceback under --debug, and give its document."""
-    if debug:
+    if options.debug:
         traceback.print_exception(error)
     reason = f"{what}: {' '.join(str(error).split())}"
     print(reason, file=sys.stderr)
-    return failure(reason, isinstance(error, Unreachable))
+    return failure(reason, isinstance(error, Unreachable), options.after)
 
 
 def amount(seconds):
@@ -3564,7 +3599,7 @@ def reading_budget(seconds):
 def run(options):
     # A release read from the cache is held until the run ends, so another run's prune leaves it.
     with contextlib.ExitStack() as held:
-        return check(options, held)
+        return after(options, held) if options.after else check(options, held)
 
 
 def check(options, held):
@@ -3580,8 +3615,10 @@ def check(options, held):
     target = options.target
     tag = options.tag
     tags = None
+    # Only this machine's own update is a prediction, and not one of a release it already has.
+    keep = own_tree and target is None
     if target is None:
-        cache = Path(os.environ.get("XDG_CACHE_HOME") or options.home / ".cache") / "omaupdateimpact"
+        cache = cache_folder(options.home)
         try:
             if not tag:
                 tag, tags = channel_tag(channel)
@@ -3595,13 +3632,15 @@ def check(options, held):
                 if options.unack:
                     raise NoReview("there is no update, so there is no review to take back.")
                 return no_update(version, tag, channel, cache, tags)
+            keep = keep and not (installed and installed >= wanted)
             target = fetch_release(tag, cache, held)
             fetch_notes(tag, target)
         except DOWNLOAD_ERRORS as error:
-            return fail("Couldn't download the release", error, options.debug)
+            return fail("Couldn't download the release", error, options)
     check_tree(target, "release")
+    packages = installed_packages()
     with reading_budget(READ_BUDGET):
-        checked, findings = read_and_compare(options, target)
+        checked, findings = read_and_compare(options, target, packages)
     name = tag or target.name
     reviews = reviews_file(options.home)
     seen = read_reviews(reviews, name)
@@ -3611,10 +3650,13 @@ def check(options, held):
         seen -= remove_reviews(reviews, name, options.unack)
     for finding in findings:
         finding.reviewed = finding.level == ATTENTION and finding.id in seen
-    return compared(version, channel, name, target, checked, findings)
+    found = compared(version, channel, name, target, checked, findings)
+    if keep:
+        keep_prediction(found, options.home, target, packages)
+    return found
 
 
-def read_and_compare(options, target):
+def read_and_compare(options, target, packages):
     """Every check, and the reasons from the release notes. This is what the reading budget covers.
 
     Nothing is written here, so a run stopped by the budget leaves nothing behind.
@@ -3629,7 +3671,7 @@ def read_and_compare(options, target):
     findings = [
         *unreadable,
         *compare_bindings(current_defaults, target_defaults, user),
-        *compare_packages(target, options.home, installed_packages(), checked),
+        *compare_packages(target, options.home, packages, checked),
         *compare_commands(options.root, target, options.home, checked),
         *compare_plugins(options.root, target, options.home, checked),
         *compare_edits(options.root, target, options.home, checked),
@@ -3638,12 +3680,518 @@ def read_and_compare(options, target):
     return checked, findings
 
 
+def now():
+    """The time now, with this machine's offset, as pacman.log writes it."""
+    return datetime.datetime.now().astimezone().replace(microsecond=0)
+
+
+def shown_time(text):
+    """A kept time to say, such as "on 2026-12-12 at 19:50"."""
+    try:
+        when = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return f"at {text}"
+    return f"on {when:%Y-%m-%d} at {when:%H:%M}"
+
+
+def pacman_list(flag):
+    """What pacman lists for flag, or None. -Qdq with nothing to list exits 1 and says nothing, which is empty."""
+    try:
+        done = subprocess.run(["pacman", flag], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if done.returncode == 0 or (done.returncode == 1 and not done.stdout.strip() and not done.stderr.strip()):
+        return set(done.stdout.split())
+    return None
+
+
+def fingerprint(path):
+    """How a file of yours was kept: its SHA-256, "missing", "folder", or "unread"."""
+    try:
+        if not path.exists() and not path.is_symlink():
+            return "missing"
+        if path.is_dir():
+            return "folder"
+        if not path.is_file() or path.stat().st_size > LARGEST_SCANNED:
+            return "unread"
+        with path.open("rb") as file:
+            data = file.read(LARGEST_SCANNED + 1)
+    except OSError:
+        return "unread"
+    return "unread" if len(data) > LARGEST_SCANNED else hashlib.sha256(data).hexdigest()
+
+
+def yours(shown, home):
+    """The path behind evidence in your home, which starts with ~."""
+    return home if shown == "~" else home / shown[2:]
+
+
+def edited_files(findings):
+    """The files of yours that the edit notes name, as their evidence shows them."""
+    named = (
+        evidence for finding in findings if finding.check == "edits" and finding.level == NOTE
+        for evidence in finding.evidence
+    )
+    return list(dict.fromkeys(evidence for evidence in named if evidence == "~" or evidence.startswith("~/")))
+
+
+def predicted_removals(findings):
+    """Each removal the report predicted: the package, whether it will or may go, and its migration."""
+    removals = []
+    for finding in findings:
+        if finding.check == "packages" and finding.level == ATTENTION:
+            about = dict(finding.about)
+            certain = finding.title.startswith("The update will remove ")
+            removals.append({"package": about["package"], "will": certain, "migration": about["migration"]})
+    return removals
+
+
+def keep_prediction(found, home, target, packages):
+    """Keep what this run predicted, for --after. Its output and exit code stay what they are, whatever happens here."""
+    out = None
+    try:
+        home = home.absolute()
+        already_run = migrations_run(home)
+        files = edited_files(found["findings"])
+        dependencies = pacman_list("-Qdq") if packages is not None else None
+        prediction = {
+            "made": now().isoformat(),
+            "tool": __version__,
+            "installed": found["installed"],
+            "target": found["target"]["name"],
+            "report": json.loads(json.dumps(found, default=Finding.data)),
+            "pendingMigrations": sorted(
+                path.name for path in (target / "migrations").glob("*.sh") if path.name not in already_run
+            ),
+            "removals": predicted_removals(found["findings"]),
+            "packages": None if packages is None else sorted(packages),
+            "dependencies": None if dependencies is None else sorted(dependencies),
+            "files": {
+                shown: fingerprint(yours(shown, home)) if index < MOST_KEPT_FILES else "unread"
+                for index, shown in enumerate(files)
+            },
+        }
+        with tempfile.NamedTemporaryFile("w", dir=target, delete=False, encoding="utf-8") as out:
+            json.dump(prediction, out, indent=1)
+        os.replace(out.name, target / PREDICTION)
+    except Exception as error:  # noqa: BLE001
+        if out is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(out.name)
+        print(f"Couldn't keep the prediction for --after: {' '.join(str(error).split())}", file=sys.stderr)
+
+
+class NoPrediction(Exception):
+    """--after has no prediction it can read for the installed version."""
+
+
+def cache_folder(home):
+    return Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache") / "omaupdateimpact"
+
+
+def kept_predictions(cache):
+    """The releases in the cache with a prediction kept, oldest first. A cache that can't be read has none."""
+    try:
+        return sorted(
+            (path.name for path in cache.iterdir() if TAG.fullmatch(path.name) and (path / PREDICTION).is_file()),
+            key=version_key,
+        )
+    except OSError:
+        return []
+
+
+def prediction_for(cache, version):
+    """The release whose prediction is for this version, as the "no update" check matches a tag, or None."""
+    installed = version_key(version)
+    return next((tag for tag in kept_predictions(cache) if installed and version_key(tag) == installed), None)
+
+
+def made(cache, version):
+    """When the prediction for the installed version was made, or None with none that can be read."""
+    tag = prediction_for(cache, version)
+    try:
+        when = json.loads((cache / tag / PREDICTION).read_text(encoding="utf-8"))["made"] if tag else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return when if isinstance(when, str) else None
+
+
+def read_prediction(path):
+    """A kept prediction, with the shape --after needs. Anything else is NoPrediction."""
+    shapes = {
+        "made": str, "tool": str, "installed": str, "target": str, "report": dict, "pendingMigrations": list,
+        "removals": list, "packages": (list, type(None)), "dependencies": (list, type(None)), "files": dict,
+    }
+    try:
+        prediction = json.loads(path.read_text(encoding="utf-8"))
+        when = datetime.datetime.fromisoformat(prediction["made"])
+        if when.tzinfo is None or any(not isinstance(prediction[key], shape) for key, shape in shapes.items()):
+            raise TypeError("it isn't one this version of omaupdateimpact keeps")
+        for removal in prediction["removals"]:
+            if not (isinstance(removal["package"], str) and isinstance(removal["will"], bool)
+                    and isinstance(removal["migration"], str)):
+                raise TypeError("a removal in it isn't one this version keeps")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise NoPrediction(f"the prediction in {path} can't be read: {error}") from None
+    return prediction, when
+
+
+def release_files(root):
+    """The files in the parts of a tree that must be the release's, by their names in it, and the folders it can't read.
+
+    A part that isn't there has no files, so each of the other tree's is a difference.
+    """
+    found, unread = {}, []
+    for part in RELEASE_PARTS:
+        denied = []
+        for directory, _, names in os.walk(root / part, onerror=denied.append):
+            for name in names:
+                path = Path(directory) / name
+                found[str(path.relative_to(root))] = path
+        unread += [os.path.relpath(error.filename, root) for error in denied if not isinstance(error, FileNotFoundError)]
+    return found, unread
+
+
+def file_bytes(path):
+    """A file's bytes, a link's target, or None when it can't be read."""
+    try:
+        return f"link:{os.readlink(path)}".encode(errors="surrogateescape") if path.is_symlink() else path.read_bytes()
+    except OSError:
+        return None
+
+
+def after_release(root, release, tag, checked):
+    """The installed default/hypr and migrations must be the release that was compared, file by file."""
+    mine, my_unread = release_files(root)
+    theirs, their_unread = release_files(release)
+    differ, unread = [], sorted({*my_unread, *their_unread})
+    for name in sorted(mine.keys() | theirs.keys()):
+        if name not in mine or name not in theirs:
+            differ.append(name)
+            continue
+        one, other = file_bytes(mine[name]), file_bytes(theirs[name])
+        if one is None or other is None:
+            unread.append(name)
+        elif one != other:
+            differ.append(name)
+    compared = len(mine.keys() | theirs.keys()) - len(unread)
+    checked["release"] = {"files": compared} if compared or not unread else {}
+    findings = []
+    if differ:
+        what = counted(len(differ), "file")
+        findings.append(Finding(
+            "release",
+            UNKNOWN,
+            f"The installed {' and '.join(RELEASE_PARTS)} differ from {tag} in {what}, so the predictions may be wrong.",
+            differ,
+            detail="The package isn't the tag that was compared. The files are in the evidence.",
+            partial=True,
+        ))
+    if unread:
+        findings.append(Finding(
+            "release",
+            UNKNOWN,
+            f"Couldn't read {counted(len(unread), 'file')} of {' and '.join(RELEASE_PARTS)}, so they weren't compared.",
+            unread,
+            partial=compared > 0,
+        ))
+    return findings
+
+
+def after_migrations(prediction, already_run, checked):
+    """Each migration that was pending has run now, or is still pending."""
+    pending = prediction["pendingMigrations"]
+    checked["migrations"] = {"pendingMigrations": len(pending)}
+    ran = [name for name in pending if name in already_run]
+    findings = []
+    if ran:
+        findings.append(Finding(
+            "migrations",
+            NOTE,
+            f"{counted(len(ran), 'pending migration')} ran.",
+            [f"~/{STATE}/{name}" for name in ran],
+            items=[f"migrations/{name}" for name in ran],
+            group="Migrations that ran",
+        ))
+    for name in pending:
+        if name not in already_run:
+            findings.append(Finding(
+                "migrations",
+                NOTE,
+                f"migrations/{name} hasn't run yet.",
+                [f"migrations/{name}", f"~/{STATE}"],
+                detail="A migration can wait for something and run on a later update, as one that exits 75 does.",
+                group="Migrations still pending",
+            ))
+    return findings
+
+
+def removal_lines(log, since):
+    """The last "[ALPM] removed" line for each package in pacman's log after since, as path:line.
+
+    A line whose time can't be read is passed over, and so is a log that can't be read: pacman -Qq is the evidence then.
+    """
+    lines = {}
+    try:
+        with log.open(encoding="utf-8", errors="replace") as text:
+            for number, line in enumerate(text, 1):
+                found = REMOVED_LINE.match(line)
+                if not found:
+                    continue
+                try:
+                    if datetime.datetime.fromisoformat(found[1]) >= since:
+                        lines[found[2]] = f"{log}:{number}"
+                except (ValueError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return lines
+
+
+def unread_migrations(report):
+    """The migrations whose removals the report couldn't read, as their packages limits name them first."""
+    return {
+        finding["evidence"][0] for finding in report.get("findings", [])
+        if isinstance(finding, dict) and finding.get("check") == "packages" and finding.get("level") == UNKNOWN
+        and finding.get("evidence") and str(finding["evidence"][0]).startswith("migrations/")
+    }
+
+
+def bug(what):
+    return f"{what} This looks like a bug in omaupdateimpact. Report it with the evidence."
+
+
+def after_packages(prediction, when, already_run, installed, checked):
+    """What was removed, against what the report predicted it would."""
+    before, dependencies = prediction["packages"], set(prediction["dependencies"] or [])
+    if before is None or installed is None:
+        checked["packages"] = {"packages": None, "removed": None}
+        when_failed = "when the prediction was made" if before is None else "now"
+        evidence = [PREDICTION] if before is None else ["pacman -Qq"]
+        return [Finding("packages", UNKNOWN, f"pacman -Qq failed {when_failed}, so packages weren't checked.", evidence)]
+    removed = set(before) - installed
+    checked["packages"] = {"packages": len(before), "removed": len(removed)}
+    logged = removal_lines(PACMAN_LOG, when)
+
+    def evidence(package, *more):
+        return [logged.get(package, "pacman -Qq"), *more]
+
+    def ran(migration):
+        return migration.removeprefix("migrations/") in already_run
+
+    findings, predicted = [], {}
+    for removal in prediction["removals"]:
+        package, migration = removal["package"], removal["migration"]
+        predicted[package] = removal
+        if package in removed:
+            said = "would be" if removal["will"] else "may be"
+            findings.append(Finding(
+                "packages", NOTE, f"{package} was removed, as the report said it {said}.",
+                evidence(package, migration), group="Removals that held",
+            ))
+        elif not removal["will"]:
+            findings.append(Finding(
+                "packages", NOTE, f"{package} is still installed. The report said it may be removed.",
+                ["pacman -Qq", migration], group="Removals that held",
+            ))
+        elif not ran(migration):
+            findings.append(Finding(
+                "packages", NOTE, f"{package} is still installed, and {migration}, which removes it, hasn't run yet.",
+                ["pacman -Qq", migration], detail="The removal waits with the migration.", group="Removals still waiting",
+            ))
+        else:
+            findings.append(Finding(
+                "packages",
+                ATTENTION,
+                f"The report said the update would remove {package}, and it is still installed.",
+                ["pacman -Qq", migration, f"~/{STATE}/{migration.removeprefix('migrations/')}"],
+                fix=bug(f"Nothing changed here. {migration} ran and left it."),
+            ))
+    missed = sorted(removed - predicted.keys())
+    as_dependencies = [package for package in missed if package in dependencies]
+    if as_dependencies:
+        findings.append(Finding(
+            "packages",
+            NOTE,
+            f"{counted(len(as_dependencies), 'package')} installed as "
+            f"{'a dependency' if len(as_dependencies) == 1 else 'dependencies'} went.",
+            [evidence(package)[0] for package in as_dependencies],
+            detail="The update's orphan cleanup removes packages nothing needs any more. The report can't predict those.",
+            items=as_dependencies,
+            group="Removed as dependencies",
+        ))
+    unread = sorted(migration for migration in unread_migrations(prediction["report"]) if ran(migration))
+    for package in missed:
+        if package in dependencies:
+            continue
+        if unread:
+            findings.append(Finding(
+                "packages",
+                NOTE,
+                f"{package} was removed, maybe by {listed(unread)}.",
+                evidence(package, *unread),
+                detail=f"The report couldn't read what {'it removes' if len(unread) == 1 else 'they remove'}, so it said so.",
+                group="Removed where it couldn't read",
+            ))
+        else:
+            findings.append(Finding(
+                "packages",
+                ATTENTION,
+                f"The update removed {package}, which the report didn't predict.",
+                evidence(package),
+                fix=bug(f"To bring it back, run omarchy pkg add {package} (aur-add for an AUR package)."),
+            ))
+    return findings
+
+
+def after_edits(prediction, home):
+    """Each file of yours an edit note named: changed, unchanged or removed. A folder is still there or removed."""
+    findings, unknown, compared = [], [], 0
+    report = prediction["report"].get("findings", [])
+    for shown, kept in prediction["files"].items():
+        migrations = sorted({
+            str(evidence).partition(":")[0] for finding in report
+            if isinstance(finding, dict) and finding.get("check") == "edits" and shown in finding.get("evidence", [])
+            for evidence in finding["evidence"] if str(evidence).startswith("migrations/")
+        })
+        detail = f"{listed(migrations)} looked like {'it' if len(migrations) == 1 else 'they'} would edit it." if migrations else ""
+        if kept == "unread":
+            unknown.append(Finding(
+                "edits", UNKNOWN, f"{shown} wasn't read when the prediction was made, so whether it changed isn't known.",
+                [shown, PREDICTION],
+            ))
+            continue
+        current = fingerprint(yours(shown, home))
+        if current == "unread":
+            unknown.append(Finding("edits", UNKNOWN, f"Couldn't read {shown}, so whether it changed isn't known.", [shown]))
+            continue
+        compared += 1
+        if current == "missing" and kept != "missing":
+            what = "The folder " if kept == "folder" else ""
+            findings.append(Finding(
+                "edits", NOTE, f"{what}{shown} was removed.", [shown], detail=detail, group="Files that went",
+            ))
+        elif kept == "folder":
+            findings.append(Finding(
+                "edits", NOTE, f"The folder {shown} is still there.", [shown], detail=detail, group="Folders still there",
+            ))
+        elif current == kept:
+            findings.append(Finding(
+                "edits", NOTE, f"{shown} didn't change.", [shown], detail=detail, group="Files that didn't change",
+            ))
+        else:
+            findings.append(Finding("edits", NOTE, f"{shown} changed.", [shown], detail=detail, group="Files that changed"))
+    for finding in unknown:
+        finding.partial = compared > 0
+    return findings + unknown, {"files": compared} if compared or not unknown else {}
+
+
+def after(options, held):
+    """Check the prediction kept for the installed version against what the update did. Nothing is fetched."""
+    home = (options.home or Path.home()).absolute()
+    root = Path(os.environ.get("OMARCHY_PATH") or INSTALLED)
+    version = ask("omarchy-version")
+    cache = cache_folder(options.home or Path.home())
+    tag = prediction_for(cache, version)
+    if tag is None:
+        kept = kept_predictions(cache)
+        others = f"These releases have one: {', '.join(kept)}." if kept else "No release in the cache has one."
+        raise NoPrediction(f"none is kept for Omarchy {version}. {others} A check before the update keeps one.")
+    release = cache / tag
+    with cache_locked(cache):
+        # Under the cache's lock, so no prune can come between finding the release and holding it.
+        held.enter_context(locked(release, fcntl.LOCK_SH))
+    prediction, when = read_prediction(release / PREDICTION)
+    try:
+        already_run = migrations_run(home)
+        state_problem = None
+    except OSError as error:
+        already_run, state_problem = set(), error.strerror
+    checked = {}
+    findings = after_release(root, release, tag, checked)
+    if state_problem:
+        checked["migrations"] = {}
+        findings.append(Finding(
+            "migrations", UNKNOWN, f"Couldn't read ~/{STATE}: {state_problem}, so migrations weren't checked.", [f"~/{STATE}"],
+        ))
+    else:
+        findings += after_migrations(prediction, already_run, checked)
+    findings += after_packages(prediction, when, already_run, installed_packages(), checked)
+    edits, checked["edits"] = after_edits(prediction, home)
+    findings += edits
+    levels = {finding.level for finding in findings}
+    result = "attention" if ATTENTION in levels else "incomplete" if UNKNOWN in levels else "clear"
+    states = check_states(findings, AFTER_CHECKS)
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "mode": "after",
+        "result": result,
+        "installed": version,
+        "target": {"name": tag, "prerelease": is_prerelease(tag), "path": str(release.absolute())},
+        "prediction": {"made": prediction["made"], "installed": prediction["installed"], "tool": prediction["tool"]},
+        "checks": {
+            check: {"state": states[check], "checked": {count: checked.get(check, {}).get(count) for count in counts}}
+            for check, counts in AFTER_CHECKS.items()
+        },
+        "findings": findings,
+    }
+
+
+def after_checked_line(checks):
+    """--after's "Checked" line. A count of None wasn't looked at, so it isn't listed."""
+    release, migrations, packages, edits = (checks[check]["checked"] for check in AFTER_CHECKS)
+    parts = []
+    if release["files"] is not None:
+        parts.append(f"{counted(release['files'], 'file')} of the release")
+    if migrations["pendingMigrations"] is not None:
+        parts.append(counted(migrations["pendingMigrations"], "pending migration"))
+    if packages["packages"] is not None:
+        parts.append(f"{counted(packages['packages'], 'package')} ({packages['removed']} removed)")
+    if edits["files"] is not None:
+        parts.append(f"{counted(edits['files'], 'file')} of yours")
+    return wrapped(f"Checked {listed(parts)}." if parts else "Checked nothing.")
+
+
+def print_after(document, everything):
+    findings, prediction = document["findings"], document["prediction"]
+    print(wrapped(
+        f"Omarchy {document['installed']}, updated from {prediction['installed']}. The prediction for "
+        f"{document['target']['name']} was made {shown_time(prediction['made'])} by omaupdateimpact "
+        f"{prediction['tool']}. Nothing was changed."
+    ))
+    print(after_checked_line(document["checks"]))
+    wrong = [finding for finding in findings if finding.level == ATTENTION]
+    if wrong:
+        print(f"\n{painted('What the report got wrong', RED)}")
+        for finding in wrong:
+            print_finding(finding)
+            print(wrapped(", ".join(finding.evidence), "    Evidence: ", " " * 14))
+    notes = [finding for finding in findings if finding.level == NOTE]
+    if everything:
+        print_notes(notes, "What held")
+    elif notes:
+        print(f"\n{painted('What held', BOLD)}: {counted(len(notes), 'note')}. Add --all to see them.")
+    print_section("Limits of this check", [finding for finding in findings if finding.level == UNKNOWN], YELLOW)
+    states = {check: value["state"] for check, value in document["checks"].items()}
+    not_run = sorted(check for check, state in states.items() if state == DIDNT_RUN)
+    in_part = sorted(check for check, state in states.items() if state == RAN_IN_PART)
+    lines = []
+    if not_run:
+        lines.append(f"These weren't checked: {', '.join(not_run)}.")
+    if in_part:
+        lines.append(f"These were checked in part: {', '.join(in_part)}.")
+    if lines:
+        print(f"\n{painted(' '.join(lines), YELLOW)}")
+    elif document["result"] == "clear":
+        print(f"\n{painted('Every prediction held.', GREEN)}")
+
+
 class Parser(argparse.ArgumentParser):
     """Bad usage gives a --json document too, when one was asked for."""
 
     def error(self, message):
         if wants_json(sys.argv[1:]):
-            print(json.dumps(failure(f"Bad usage: {message}"), indent=2))
+            print(json.dumps(failure(f"Bad usage: {message}", after=wants_after(sys.argv[1:])), indent=2))
         super().error(message)
 
 
@@ -3675,11 +4223,18 @@ def main():
         metavar="ID",
         help="take back the review of the finding with this id, so it counts for this release again",
     )
+    parser.add_argument(
+        "--after",
+        action="store_true",
+        help="after the update, check what the last check before it predicted against what happened",
+    )
     parser.add_argument("--json", action="store_true", help="print one JSON document instead (see docs/json.md)")
     parser.add_argument("--debug", action="store_true", help="show the traceback when something fails")
     options = parser.parse_args()
     if options.ack and options.unack:
         parser.error("--ack and --unack can't be used together")
+    if options.after and (options.tag or options.root or options.target or options.ack or options.unack):
+        parser.error("--after takes no tag, --root, --target, --ack or --unack")
     try:
         # Anything else printed goes to stderr, so stdout holds the document alone.
         with contextlib.redirect_stdout(sys.stderr) if options.json else contextlib.nullcontext():
@@ -3687,21 +4242,23 @@ def main():
         print_document(document, options)
         return RESULTS[document["result"]]
     except UnusableTree as error:
-        document = fail("Can't compare", error, options.debug)
+        document = fail("Can't compare", error, options)
     except NoRelease as error:
-        document = fail("Can't pick a release", error, options.debug)
+        document = fail("Can't pick a release", error, options)
     except NotReviewable as error:
-        document = fail("Can't mark it reviewed", error, options.debug)
+        document = fail("Can't mark it reviewed", error, options)
+    except NoPrediction as error:
+        document = fail("Can't check the prediction", error, options)
     except NoReview as error:
-        document = fail("Can't take the review back", error, options.debug)
+        document = fail("Can't take the review back", error, options)
     except TooSlow as error:
-        document = fail("Reading the release took too long", error, options.debug)
+        document = fail("Reading the release took too long", error, options)
     except TooLarge as error:
-        document = fail("The release is too large to read", error, options.debug)
+        document = fail("The release is too large to read", error, options)
     except TookTooLong as error:
-        document = fail("The release took too long to download", error, options.debug)
+        document = fail("The release took too long to download", error, options)
     except Exception as error:  # noqa: BLE001
-        document = fail(f"Unexpected {type(error).__name__}", error, options.debug)
+        document = fail(f"Unexpected {type(error).__name__}", error, options)
     print_document(document, options)
     return RESULTS["failed"]
 

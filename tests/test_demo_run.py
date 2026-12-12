@@ -137,5 +137,7 @@ class ShellSocket(unittest.TestCase):
             self.socket.touch()  # As the demo shell binds it.
             self.assertEqual(demo.environment["WAYLAND_DISPLAY"], str(self.runtime / "wayland-1"))
         self.assertEqual(started.call_args.kwargs["env"]["WAYLAND_DISPLAY"], str(self.runtime / "wayland-1"))
+        # The shell's log is closed with it, so no file is left for the garbage collector to warn about.
+        self.assertTrue(started.call_args.kwargs["stdout"].closed)
         self.assertNotEqual(self.socket, self.yours)
         self.assertEqual(sorted(path.name for path in self.runtime.iterdir()), [self.yours.name])

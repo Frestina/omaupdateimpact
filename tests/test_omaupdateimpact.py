@@ -4555,7 +4555,7 @@ class SharedCache(ProgramCase):
     def start(self, tag):
         options = argparse.Namespace(
             tag=tag, channel=None, target=None, root=self.base / "current", home=self.home,
-            ack=None, unack=None, debug=False, all=False, json=False,
+            ack=None, unack=None, debug=False, all=False, json=False, after=False,
         )
         return self.pool.submit(impact.run, options)
 
@@ -5953,6 +5953,7 @@ class Channels(ProgramCase):
             "target": {"name": "v1.2.3", "prerelease": False},
             "newer": [{"tag": "v2.0.0-rc2", "channel": "rc", "cached": False}],
             "newerProblem": None,
+            "prediction": None,
         })
 
     def test_a_tag_older_than_what_is_installed_is_still_compared(self):
@@ -6062,6 +6063,7 @@ class Channels(ProgramCase):
                 {"tag": "v1.2.3", "channel": "stable", "cached": False},
             ],
             "newerProblem": None,
+            "prediction": None,
         })
 
     def test_up_to_date_says_which_newer_release_is_in_the_cache(self):

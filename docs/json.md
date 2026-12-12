@@ -290,6 +290,7 @@ or findings. When what's installed is newer than the channel's newest release,
 | --- | --- |
 | `newer` | Newer releases on other channels, each with its `tag`, `channel` and `cached`. `[]` when there are none. |
 | `newerProblem` | Why `newer` is `null`, or `null`. |
+| `prediction` | When the prediction kept for the installed version was made, so `--after` can check it, or `null` with none. |
 
 `newer` is `null` when the list of tags couldn't be fetched. That still exits 0,
 as there is no update.
@@ -314,7 +315,8 @@ download nothing. A cache that can't be read counts as `false`.
       "cached": false
     }
   ],
-  "newerProblem": null
+  "newerProblem": null,
+  "prediction": "2026-01-10T12:00:00+01:00"
 }
 ```
 
@@ -335,5 +337,169 @@ A run with `unreachable` may work once the network is up, as just after login.
   "result": "failed",
   "reason": "Can't pick a release: the channel is edge, and only stable and rc have tagged releases. Pass a tag, such as omaupdateimpact v4.5.0.",
   "unreachable": false
+}
+```
+
+## After the update
+
+`omaupdateimpact --after --json` checks the prediction the last check before the
+update kept, against what the update did. Its document has `"mode": "after"`. Its
+`result` is `clear`, `attention`, `incomplete` or `failed`, with the same exit codes.
+`attention` means the report missed something or got it wrong, which looks like a
+bug in this tool. A failure is the document above, with `mode` too.
+
+| Key | Value |
+| --- | --- |
+| `mode` | `after`. A check's documents have no `mode`. |
+| `installed` | The installed version, as `omarchy-version` prints it. |
+| `target` | The release the prediction was about: `name`, `prerelease` and `path`, its folder in the cache. |
+| `prediction` | The prediction: when it was `made`, what was `installed` then, and the `tool` version that made it. |
+| `checks` | Each check, with its `state` and what it `checked`, as a report's are. |
+| `findings` | Every finding, with the same fields as a report's. |
+
+`checks` has the same four keys every time:
+
+| Check | Count | What it counts |
+| --- | --- | --- |
+| `release` | `files` | Files of the installed `default/hypr` and `migrations` compared with the release. |
+| `migrations` | `pendingMigrations` | Migrations that were pending when the prediction was made. |
+| `packages` | `packages` | Packages installed when the prediction was made. `null` when `pacman -Qq` failed then or now. |
+| `packages` | `removed` | Those that are gone now. `null` as `packages` is. |
+| `edits` | `files` | Files of yours the edit notes named, compared. |
+
+Its notes have these groups:
+
+| `group` | What its notes are |
+| --- | --- |
+| `Migrations that ran` | The pending migrations that ran, as `items`. |
+| `Migrations still pending` | A migration that hasn't run. It can wait for something, as one that exits 75 does. |
+| `Removals that held` | A "will remove" that went, and a "may remove" either way. |
+| `Removals still waiting` | A "will remove" still installed while the migration that removes it hasn't run. |
+| `Removed as dependencies` | Packages installed as dependencies that went, as `items`. The report can't predict those. |
+| `Removed where it couldn't read` | A package installed by choice that went, after a migration whose removals the report couldn't read ran. |
+| `Files that changed` | A file of yours an edit note named, now different. |
+| `Files that didn't change` | One that is the same. |
+| `Files that went` | A file or folder that was removed. |
+| `Folders still there` | A folder an edit note named that is still there. A folder can't be hashed. |
+
+A removal's evidence is its `[ALPM] removed` line in `/var/log/pacman.log`, as
+`/var/log/pacman.log:4156`, or `pacman -Qq` when the log has no line for it.
+
+```json
+{
+  "schemaVersion": 1,
+  "mode": "after",
+  "result": "attention",
+  "installed": "1.3.0-1",
+  "target": {
+    "name": "v1.3.0",
+    "prerelease": false,
+    "path": "/fictional/cache/omaupdateimpact/v1.3.0"
+  },
+  "prediction": {
+    "made": "2026-01-10T12:00:00+01:00",
+    "installed": "1.2.3-1",
+    "tool": "0.1.0"
+  },
+  "checks": {
+    "release": {
+      "state": "ran",
+      "checked": {
+        "files": 5
+      }
+    },
+    "migrations": {
+      "state": "ran",
+      "checked": {
+        "pendingMigrations": 3
+      }
+    },
+    "packages": {
+      "state": "ran",
+      "checked": {
+        "packages": 3,
+        "removed": 1
+      }
+    },
+    "edits": {
+      "state": "ran",
+      "checked": {
+        "files": 1
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "f03965c",
+      "check": "migrations",
+      "level": "note",
+      "group": "Migrations that ran",
+      "title": "3 pending migrations ran.",
+      "evidence": [
+        "~/.local/state/omarchy/migrations/1700000001.sh",
+        "~/.local/state/omarchy/migrations/1700000002.sh",
+        "~/.local/state/omarchy/migrations/1700000003.sh"
+      ],
+      "detail": "",
+      "items": [
+        "migrations/1700000001.sh",
+        "migrations/1700000002.sh",
+        "migrations/1700000003.sh"
+      ],
+      "fix": "",
+      "partial": false,
+      "reason": null,
+      "reviewed": false
+    },
+    {
+      "id": "7a2a1aa",
+      "check": "packages",
+      "level": "attention",
+      "title": "The report said the update would remove fictional-editor, and it is still installed.",
+      "evidence": [
+        "pacman -Qq",
+        "migrations/1700000001.sh",
+        "~/.local/state/omarchy/migrations/1700000001.sh"
+      ],
+      "detail": "",
+      "fix": "Nothing changed here. migrations/1700000001.sh ran and left it. This looks like a bug in omaupdateimpact. Report it with the evidence.",
+      "partial": false,
+      "reason": null,
+      "reviewed": false
+    },
+    {
+      "id": "bfd0e58",
+      "check": "packages",
+      "level": "note",
+      "group": "Removed as dependencies",
+      "title": "1 package installed as a dependency went.",
+      "evidence": [
+        "/fictional/pacman.log:3"
+      ],
+      "detail": "The update's orphan cleanup removes packages nothing needs any more. The report can't predict those.",
+      "items": [
+        "fictional-lib"
+      ],
+      "fix": "",
+      "partial": false,
+      "reason": null,
+      "reviewed": false
+    },
+    {
+      "id": "91de839",
+      "check": "edits",
+      "level": "note",
+      "group": "Files that changed",
+      "title": "~/.config/fictional-app/theme.conf changed.",
+      "evidence": [
+        "~/.config/fictional-app/theme.conf"
+      ],
+      "detail": "migrations/1700000003.sh looked like it would edit it.",
+      "fix": "",
+      "partial": false,
+      "reason": null,
+      "reviewed": false
+    }
+  ]
 }
 ```

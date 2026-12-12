@@ -843,7 +843,7 @@ class JsonDocs(unittest.TestCase):
                 self.assertEqual((golden.GOLDEN / f"{name}.json").read_text(), text, "Run python3 -m tests.golden.")
 
     def test_the_schema_doc_shows_the_golden_files(self):
-        for name in golden.DOCUMENTED:
+        for name in (*golden.DOCUMENTED, golden.AFTER_DOCUMENTED):
             with self.subTest(name):
                 text = (golden.GOLDEN / f"{name}.json").read_text()
                 self.assertIn(f"```json\n{text}```\n", self.doc, f"Copy tests/fixtures/json/{name}.json into the doc.")
@@ -861,6 +861,7 @@ class JsonDocs(unittest.TestCase):
         names = {key for text in self.printed.values() for key in keys(json.loads(text))}
         names |= {*impact.RESULTS, impact.RAN, impact.RAN_IN_PART, impact.DIDNT_RUN, *impact.CHECKS}
         names |= {count for counts in impact.CHECKS.values() for count in counts}
+        names |= {*impact.AFTER_CHECKS, *(count for counts in impact.AFTER_CHECKS.values() for count in counts)}
         # What a finding is about is only for finding its reason, and isn't in the document.
         names |= {field.name for field in dataclasses.fields(impact.Finding) if field.name != "about"}
         names |= {field.name for field in dataclasses.fields(impact.Reason)}
@@ -873,8 +874,9 @@ class JsonDocs(unittest.TestCase):
         calls = [node for node in ast.walk(ast.parse(COMMAND.read_text())) if isinstance(node, ast.Call)
                  and getattr(node.func, "id", None) == "Finding"]
         notes = [call for call in calls if len(call.args) > 1 and getattr(call.args[1], "id", None) == "NOTE"]
-        self.assertEqual(len(notes), 11)
-        table = self.doc.partition("| `group` | What its notes are |")[2].partition("\n\n")[0]
+        self.assertEqual(len(notes), 22)
+        # A check's groups, then those of --after.
+        table = "".join(part.partition("\n\n")[0] for part in self.doc.split("| `group` | What its notes are |")[1:])
         for call in notes:
             with self.subTest(line=call.lineno):
                 [group] = [keyword.value for keyword in call.keywords if keyword.arg == "group"]

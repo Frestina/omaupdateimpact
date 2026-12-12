@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `omaupdateimpact --after` checks the last report before the update against what
+  the update did: the release's files, the migrations, the packages and the files an
+  edit note named. A wrong prediction is exit 1, with its evidence, such as the
+  `[ALPM] removed` line in `pacman.log`. Each check of this machine keeps its
+  prediction in the release's cache folder for it. See the README.
+- With no update, the report says when a prediction for the installed version was
+  kept, and the `noUpdate` document has `prediction`.
+
 ## 0.3.13 (2026-12-12)
 
 - On Omarchy 4.6, the bar icon no longer has a wide gap beside it when it shows a
