@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.13 (2026-12-12)
+
+- On Omarchy 4.6, the bar icon no longer has a wide gap beside it when it shows a
+  mark. From 4.6.0 the shell widens the icon's slot for the mark itself, and the
+  widget widened it again. It now widens the slot only on an older shell.
+- CI lints the plugin against v4.6.1 too, beside v4.0.6 and v4.5.0. v4.6.1's menu,
+  launcher and shell functions were checked, and the plugin needs no change.
+
 ## 0.3.12 (2026-12-05)
 
 - A removal of a list the migration fills with names now names those packages,
