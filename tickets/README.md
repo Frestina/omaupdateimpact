@@ -108,5 +108,5 @@ when.
 | 052 | [The demo shell keeps its own socket](052-demo-shell-socket.md) | 051 | done |
 | 053 | [Release 0.3.12](053-release-0-3-12.md) | 050, 051, 052 | done |
 | 054 | [No gap beside the bar icon's mark](054-mark-slot-gap.md) | 053 | done |
-| 055 | [Lint and check against v4.6.1](055-lint-against-v4-6-1.md) | 054 | todo |
+| 055 | [Lint and check against v4.6.1](055-lint-against-v4-6-1.md) | 054 | done |
 | 056 | [Release 0.3.13](056-release-0-3-13.md) | 054, 055 | todo |

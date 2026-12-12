@@ -850,7 +850,7 @@ tools share it.
 Update, for people who don't open a terminal to update. It goes in
 `~/.config/omarchy/extensions/omarchy-menu.jsonc`, the file Omarchy's menu reads
 for user rows. Omarchy reads that path under `HOME`, so `XDG_CONFIG_HOME` doesn't
-move it. The format was checked against the menu code in v4.0.6 and v4.5.0.
+move it. The format was checked against the menu code in v4.0.6, v4.5.0 and v4.6.1.
 
 - The row is `update.omaupdateimpact`, labelled "Omarchy Impact". Its action is
   `omarchy-launch-floating-terminal-with-presentation omaupdateimpact`, the launcher
@@ -891,7 +891,7 @@ as publishing one needs an AUR account. It can come back from git history.
 
 The plugin shows the result in the bar, for people who never open a terminal. It
 holds no rules. It runs the command and renders its `--json`, so the two can't
-disagree. It was checked against the shell in v4.0.6 and v4.5.0.
+disagree. It was checked against the shell in v4.0.6, v4.5.0 and v4.6.1.
 
 - **One repository.** `manifest.json` sits at the root of this one, beside the
   command, as in Frestina's other plugins. `omarchy plugin add` clones the whole
@@ -1176,9 +1176,11 @@ Nothing else in the panel changes anything.
   a bare `Color`. Qt 6.12's QtQuick has a `Color` type of its own, which shadows the
   shell's. The marketplace's checker reports a bare one as `qt612-unqualified-color`,
   and a test fails on one outside comments and strings, as that checker reads it.
-- CI fetches the shell from both release tags on GitHub to lint against, and takes
-  Quickshell's own modules from Arch's `quickshell` package. `tests/lint-plugin`
-  does the same with any Omarchy tree, such as one in the cache.
+- CI fetches the shell from three release tags on GitHub to lint against, and takes
+  Quickshell's own modules from Arch's `quickshell` package. The widget takes one
+  path per shell, and each tag covers one: v4.0.6 has no `labelText`, v4.5.0 has
+  `labelText` but no `labelExtent`, and v4.6.1 has both. `tests/lint-plugin` does
+  the same with any Omarchy tree, such as one in the cache.
 - The demo and preview use fixture JSON from a fictional run, never a real one.
   `demo/run` starts a second shell with `HOME` set to a new folder. It reads only
   the committed files of Frestina's other plugins from the user's plugins folder,

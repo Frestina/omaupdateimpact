@@ -56,16 +56,18 @@ jobs:
           /usr/lib/qt6/bin/qmllint --version
           node --version
       # The command leaves its own plugin out, so its QML is linted here, against the
-      # shell of both releases it was checked with: v4.0.6, for anyone who hasn't
-      # updated, and v4.5.0, the current stable release. Any warning fails.
+      # shell of each release it was checked with. The widget takes one path per shell,
+      # and each tag covers one: v4.0.6, before labelText, for anyone who hasn't
+      # updated; v4.5.0, where the widget widens the slot for labelText; and v4.6.1,
+      # the stable release, where the button widens it by labelExtent. Any warning fails.
       - name: Lint the plugin's QML
         run: |
-          for tag in v4.0.6 v4.5.0; do
+          for tag in v4.0.6 v4.5.0 v4.6.1; do
             mkdir -p "/tmp/omarchy/$tag"
             curl -fsSL "https://github.com/omacom/omarchy/archive/refs/tags/$tag.tar.gz" \
               | tar -xz --strip-components=1 -C "/tmp/omarchy/$tag"
           done
-          tests/lint-plugin /tmp/omarchy/v4.0.6 /tmp/omarchy/v4.5.0
+          tests/lint-plugin /tmp/omarchy/v4.0.6 /tmp/omarchy/v4.5.0 /tmp/omarchy/v4.6.1
       # Root reads everything, so the tests of unreadable folders need a normal user.
       - name: Run the tests as a normal user
         run: |

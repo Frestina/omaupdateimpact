@@ -64,13 +64,13 @@ commands.
 
 ## Done when
 
-- [ ] CI's lint step names v4.0.6, v4.5.0 and v4.6.1, and `tests/lint-plugin` passes
+- [x] CI's lint step names v4.0.6, v4.5.0 and v4.6.1, and `tests/lint-plugin` passes
       on all three trees locally. `main` isn't pushed until 056, so CI's own run is
       checked there.
-- [ ] `tests/lint-plugin` names v4.6.1 in its example.
-- [ ] Each item under "Read v4.6.1's own files" was checked in v4.6.1's files, and
+- [x] `tests/lint-plugin` names v4.6.1 in its example.
+- [x] Each item under "Read v4.6.1's own files" was checked in v4.6.1's files, and
       the message to the reviewer says what was read.
-- [ ] The spec and `tests/test_plugin.py` name v4.6.1 where they say what was
+- [x] The spec and `tests/test_plugin.py` name v4.6.1 where they say what was
       checked.
-- [ ] The two switch tests pass, and the first fails without the rule.
-- [ ] `tests/run` passes.
+- [x] The two switch tests pass, and the first fails without the rule.
+- [x] `tests/run` passes.

@@ -439,6 +439,21 @@ class CompareBindings(unittest.TestCase):
         findings = compare("", 'o.bind("SUPER + M", "Minimize", "min")', user)
         self.assertEqual(titles(findings, "attention"), [])
 
+    # v4.6.1 binds both sides of a switch this way, in default/hypr/bindings/utilities.lua.
+    SWITCH = 'o.bind("switch:on:gpio-keys", nil, "omarchy-system-lid-close", { locked = true })'
+
+    def test_a_new_default_on_a_switch_is_not_a_new_shortcut(self):
+        findings = compare("", self.SWITCH + '\no.bind("SUPER + N", "Notes", "notes")')
+        [listed] = [finding for finding in findings if finding.group == "New default shortcuts"]
+        self.assertEqual(listed.items, ["SUPER + N: Notes"])
+        self.assertEqual(listed.title, "1 new default shortcut.")
+
+    def test_a_new_default_on_a_switch_you_bound_is_a_clash(self):
+        findings = compare("", self.SWITCH, 'o.bind("switch:on:gpio-keys", "Lock", "lock-it")')
+        [clash] = titles(findings, "attention")
+        self.assertIn("SWITCH:ON:GPIO-KEYS", clash)
+        self.assertIn("clash", clash)
+
     def test_no_clash_when_the_default_is_unchanged(self):
         same = 'o.bind("SUPER + M", "Minimize", "min")'
         self.assertEqual(titles(compare(same, same, 'o.bind("SUPER + M", "Mail", "mail")'), "attention"), [])
