@@ -33,9 +33,6 @@ Two things were wrong:
 - [Downloads](../SPEC.md#downloads)
 - [JSON](../SPEC.md#json): `unreachable` on a failed document
 
-The spec doesn't record the decisions below yet. Change it in the same commit as the
-code.
-
 ## Scope
 
 - **A second way to the tags.** When the API turns the list of tags down because of
@@ -63,7 +60,9 @@ code.
   and the cache.
 - **The message says when.** The rate limit's message gives the time it resets, in
   local time, from `x-ratelimit-reset`, or from `Retry-After` in seconds: "GitHub's
-  rate limit is used up until 00:36. Try again then, or set GITHUB_TOKEN." With a
+  rate limit is used up until 00:37. Try again then, or set GITHUB_TOKEN." It is
+  rounded up to a whole minute: this one ended at 00:36:25, so a try at 00:36 would have
+  failed. With a
   token set it leaves out the last part. If neither header can be read, it says
   "Try again later", as now. The line about missing notes gets the same words.
 - **Docs.** The README's rate limit line and its list of what is requested from
@@ -93,15 +92,22 @@ code.
 
 ## Done when
 
-- [ ] With the API rate limited, a check picks the newest release for its channel and
+- [x] With the API rate limited, a check picks the newest release for its channel and
       gives its report.
-- [ ] The second list is asked for only after the rate limit, with a GET and without
+- [x] The second list is asked for only after the rate limit, with a GET and without
       the token.
-- [ ] A list that is cut or malformed is a failure, and never reads as no update.
-- [ ] With both refused, it exits 2 with the rate limit as the reason.
-- [ ] A failed lookup no longer says a download failed.
-- [ ] The rate limit's message says when it resets, in local time.
-- [ ] Each new test fails without its fix.
-- [ ] A real run reads github.com's own list and picks the newest tag.
-- [ ] The spec, the README, `docs/json.md` and the changelog say what changed.
-- [ ] `tests/run` passes.
+- [x] A list that is cut or malformed is a failure, and never reads as no update.
+- [x] With both refused, it exits 2 with the rate limit as the reason.
+- [x] A failed lookup no longer says a download failed.
+- [x] The rate limit's message says when it resets, in local time.
+- [x] Each new test fails without its fix.
+- [x] A real run reads github.com's own list and picks the newest tag.
+- [x] The spec, the README, `docs/json.md` and the changelog say what changed.
+- [x] `tests/run` passes.
+
+## The real run
+
+On 2026-12-25, on the laptop with 4.6.1-1 on stable, with the API answered by a faked
+403 and a throwaway cache. It read github.com's own list, picked v4.6.3, downloaded it
+and gave its report, exit 0. The token went only to the API. Stderr had one line, that
+the notes couldn't be fetched, with the time to try again.

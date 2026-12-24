@@ -9,6 +9,12 @@
   prediction in the release's cache folder for it. See the README.
 - With no update, the report says when a prediction for the installed version was
   kept, and the `noUpdate` document has `prediction`.
+- A check still runs when GitHub's API rate limit is used up. It then reads the list
+  of tags from github.com, which the limit doesn't cover. Only the reasons from the
+  release notes are missing, until a later run fetches them.
+- The rate limit's message says when the limit ends, in local time.
+- A failure to find the newest release says "Couldn't look up the newest release". It
+  said "Couldn't download the release" before anything was downloading.
 
 ## 0.3.13 (2026-12-12)
 

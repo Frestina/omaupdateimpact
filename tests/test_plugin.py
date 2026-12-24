@@ -165,7 +165,7 @@ class States(unittest.TestCase):
             "reviewed": ("attention", "2", "warning", "v1.3.0: 2 things need attention"),
             "failed": ("unknown", "?", "text", "Couldn't check\nCan't pick a release: the channel is edge"),
             # A check that isn't the first shows it at once. See FirstCheck.
-            "unreachable": ("unknown", "?", "text", "Couldn't check\nCouldn't download the release: <urlopen error"),
+            "unreachable": ("unknown", "?", "text", "Couldn't check\nCouldn't look up the newest release: <urlopen error"),
             "incomplete": ("unknown", "?", "text", "Couldn't check v1.3.0\nSome checks didn't run in full: packages."),
         }
         self.assertEqual(sorted(expected), names)
@@ -586,7 +586,7 @@ class FirstCheck(unittest.TestCase):
 
     def test_any_other_failure_shows_at_once(self):
         # Even between tries, a failure GitHub answered is "couldn't check".
-        limited = json.dumps(impact.failure("Couldn't download the release: GitHub's rate limit is used up."))
+        limited = json.dumps(impact.failure("Couldn't look up the newest release: GitHub's rate limit is used up."))
         for runs in ([golden("failed")], [(limited, 2)], [golden("unreachable"), (limited, 2)], [("not json", 2)]):
             with self.subTest(runs=runs):
                 h, now = self.tries(*runs)[-1]

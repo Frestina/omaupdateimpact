@@ -22,6 +22,7 @@ from tests.test_omaupdateimpact import (
     QMLLINT_OUTPUT,
     QT6_VERSION,
     ProgramCase,
+    git_list,
     impact,
     tag_refs,
 )
@@ -1093,6 +1094,7 @@ class LocalDownloads(ProgramCase):
     ARCHIVE = "/omacom/omarchy/archive/refs/tags/v4.5.0-rc2.tar.gz"
     CODELOAD = "/codeload/v4.5.0-rc2.tar.gz"
     TAGS = "/api/repos/omacom/omarchy/git/matching-refs/tags/v"
+    GIT = "/omacom/omarchy.git/info/refs?service=git-upload-pack"
     NOTES = "/api/repos/omacom/omarchy/releases/tags/v4.5.0-rc2"
 
     def setUp(self):
@@ -1232,7 +1234,7 @@ class LocalDownloads(ProgramCase):
         self.routes[self.TAGS] = (401, {}, b"")
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional-token"):
             result = self.run_tag()
-        self.assert_download_failed(result)
+        self.assert_download_failed(result, "look up the newest release")
         self.assertIn("GitHub rejected GITHUB_TOKEN", result[2])
         self.assertNotIn("fictional-token", result[2])
 
@@ -1254,6 +1256,37 @@ class LocalDownloads(ProgramCase):
             (self.CODELOAD, None),
             (self.NOTES, "Bearer fictional-token"),
         ])
+
+    def test_the_rate_limit_leads_to_gits_list_which_isnt_sent_the_token(self):
+        self.serve(self.real_archive())
+        self.routes[self.TAGS] = (403, {"x-ratelimit-remaining": "0"}, b"")
+        self.routes[self.GIT] = (200, {}, git_list("v4.0.6", "v4.5.0-rc2"))
+        self.routes[self.NOTES] = (403, {"x-ratelimit-remaining": "0"}, b"")
+        with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional-token"):
+            code, out, err = self.run_tag("--channel", "rc", "--all")
+        self.assertEqual(self.seen, [
+            (self.TAGS, "Bearer fictional-token"),
+            (self.GIT, None),
+            (self.ARCHIVE, None),
+            (self.CODELOAD, None),
+            (self.NOTES, "Bearer fictional-token"),
+        ])
+        # The usual report, without its reasons.
+        notes = NEW / impact.NOTES
+        self.assertIn("Why:", self.run_tag("--target", str(NEW), "--all")[1])
+        bare = self.base / "bare/v4.5.0-rc2"
+        shutil.copytree(NEW, bare, ignore=shutil.ignore_patterns(notes.name))
+        self.assertEqual((code, out), self.run_tag("--target", str(bare), "--channel", "rc", "--all")[:2])
+        self.assertEqual(
+            err, "Couldn't fetch the release notes, so no finding says why: GitHub's rate limit is used up. Try again later.\n",
+        )
+
+    def test_the_drift_watch_reads_gits_list_when_the_rate_limit_is_used_up(self):
+        self.routes[self.TAGS] = (403, {"x-ratelimit-remaining": "0"}, b"")
+        self.routes[self.GIT] = (200, {}, git_list("v4.0.6", "v4.5.0-rc2"))
+        self.serve(self.real_archive())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual((drift_watch.main([]), out.getvalue()), (0, "v4.5.0-rc2 fits the parser.\n"))
 
     def test_a_redirect_from_the_api_doesnt_carry_the_token(self):
         self.routes[self.TAGS] = (302, {"Location": "/elsewhere"}, b"")

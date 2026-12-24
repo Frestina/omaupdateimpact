@@ -169,7 +169,7 @@ MOST_RECORDS = 100_000
 # See Downloads in SPEC.md.
 ARCHIVE_DEADLINE = 10 * 60
 ANSWER_DEADLINE = 2 * 60
-# What an API answer may hold. The largest, the list of tags, was 30 KiB for 79 tags on 2026-12-05.
+# What an answer that isn't an archive may hold. The largest, git's own list of refs, was 1.3 MB on 2026-12-25.
 LARGEST_ANSWER = 16 << 20
 # How long a run waits for another to finish with the cache, and how often it looks, in seconds.
 CACHE_WAIT = 15 * 60
@@ -424,7 +424,7 @@ class TookTooLong(BaseException):
 
 
 class BadAnswer(ValueError):
-    """An answer from GitHub's API passed its deadline or its size. GitHub did answer, so it isn't Unreachable."""
+    """A small answer from GitHub passed its deadline or its size. GitHub did answer, so it isn't Unreachable."""
 
 
 class UnusableTree(Exception):
@@ -2937,7 +2937,38 @@ def is_prerelease(name):
     return None if key is None else key[3] != float("inf")
 
 
-def github(url, timeout, token=None, advice="Try again later."):
+def reset_time(headers):
+    """When a rate limit ends, by GitHub's headers, or None when they don't say.
+
+    Rounded up to a whole minute, as that is how it is said, and a try before it fails.
+    """
+    def number(name):
+        value = headers.get(name, "").strip()
+        return int(value) if re.fullmatch(r"\d{1,12}", value, re.ASCII) else None
+
+    present = now().timestamp()
+    wait = number("retry-after")
+    if wait is not None:
+        ends = present + wait
+    elif headers.get("x-ratelimit-remaining") == "0":
+        ends = number("x-ratelimit-reset")
+    else:
+        ends = None
+    # An end that has passed, or is a day away, can't be said as a time of day.
+    if ends is None or not present <= ends < present + 24 * 3600:
+        return None
+    return datetime.datetime.fromtimestamp(-(-ends // 60) * 60).astimezone()
+
+
+def rate_limit(headers, token_helps):
+    """What to say when GitHub's rate limit turned a request down."""
+    ends = reset_time(headers)
+    problem = f"used up until {ends:%H:%M}. Try again then" if ends else "used up. Try again later"
+    return f"GitHub's rate limit is {problem}{', or set GITHUB_TOKEN' if token_helps else ''}."
+
+
+def github(url, timeout, token=None, token_helps=False):
+    """Ask GitHub for url. token_helps says whether a token would raise the rate limit, so it is worth naming."""
     request = urllib.request.Request(url)
     if token:
         # urllib carries plain headers along a redirect, whatever host it leads to.
@@ -2948,7 +2979,7 @@ def github(url, timeout, token=None, advice="Try again later."):
         with error:
             limited = error.headers.get("x-ratelimit-remaining") == "0" or "retry-after" in error.headers
             if error.code in (403, 429) and limited:
-                raise RateLimited(f"GitHub's rate limit is used up. {advice}") from error
+                raise RateLimited(rate_limit(error.headers, token_helps)) from error
             if error.code == 401 and token:
                 raise TokenRejected("GitHub rejected GITHUB_TOKEN. Fix it or unset it.") from error
             raise
@@ -3008,21 +3039,76 @@ def deadline(seconds):
             signal.setitimer(signal.ITIMER_REAL, max(outer - (time.monotonic() - began), 0.001))
 
 
+def answer(url, name, token=None, token_helps=False):
+    """The whole of a small answer from GitHub, within its deadline and size. name is what to call it when it isn't."""
+    try:
+        with deadline(ANSWER_DEADLINE), heard_from_github(), github(url, 30, token, token_helps) as response:
+            data = response.read(LARGEST_ANSWER + 1)
+    except PastDeadline:
+        raise BadAnswer(f"GitHub's answer to {name} took more than {amount(ANSWER_DEADLINE)}") from None
+    if len(data) > LARGEST_ANSWER:
+        raise BadAnswer(f"GitHub's answer to {name} passed {size(LARGEST_ANSWER)}")
+    return data
+
+
 def api(path):
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if token and not TOKEN.fullmatch(token):
         # http.client's own complaint would quote the value.
         raise ValueError("GITHUB_TOKEN holds characters a request header can't carry")
-    advice = "Try again later." if token else "Try again later, or set GITHUB_TOKEN."
-    try:
-        with deadline(ANSWER_DEADLINE), heard_from_github(), \
-                github(f"https://api.github.com/repos/{REPO}/{path}", 30, token, advice) as response:
-            data = response.read(LARGEST_ANSWER + 1)
-    except PastDeadline:
-        raise BadAnswer(f"GitHub's answer to {path} took more than {amount(ANSWER_DEADLINE)}") from None
-    if len(data) > LARGEST_ANSWER:
-        raise BadAnswer(f"GitHub's answer to {path} passed {size(LARGEST_ANSWER)}")
-    return json.loads(data)
+    return json.loads(answer(f"https://api.github.com/repos/{REPO}/{path}", path, token, token_helps=not token))
+
+
+def api_refs():
+    """The names of the version tags' refs, from GitHub's API: all in one small answer."""
+    refs = api("git/matching-refs/tags/v")
+    if not isinstance(refs, list):
+        # A wrong answer from GitHub, which DOWNLOAD_ERRORS counts as a failed request.
+        raise ValueError("the tags API gave no list of tags")  # noqa: TRY004
+    names = (ref.get("ref") for ref in refs if isinstance(ref, dict))
+    return [name for name in names if isinstance(name, str)]
+
+
+def git_refs():
+    """The names of all the repo's refs, from the list git asks for first. It doesn't count against the API's limit.
+
+    A plain GET, which git ls-remote isn't. The token isn't sent, as this isn't the API.
+    """
+    return read_refs(answer(f"https://github.com/{REPO}.git/info/refs?service=git-upload-pack", "info/refs"))
+
+
+def read_refs(data):
+    """The ref names in git's list, or ValueError unless the list is whole.
+
+    Each line starts with its length in four hex digits, which count too, and 0000 ends
+    a part. The first part names the service and the second holds the refs, tags last.
+    So a list cut short has lost the newest tags, and must never be read as the list.
+    """
+    parts, lines, at = [], [], 0
+    while at < len(data):
+        length = data[at:at + 4]
+        if not re.fullmatch(rb"[0-9a-fA-F]{4}", length):
+            raise ValueError("git's list of tags is malformed")
+        length = int(length, 16)
+        if length == 0:
+            parts.append(lines)
+            lines, at = [], at + 4
+            continue
+        # A line cut short runs past the end, so no 0000 follows it.
+        lines.append(data[at + 4:at + length])
+        at += length
+    if lines or len(parts) < 2:
+        raise ValueError("git's list of tags was cut short")
+    if len(parts) > 2 or parts[0] != [b"# service=git-upload-pack\n"]:
+        raise ValueError("git's list of tags is malformed")
+    names = []
+    for line in parts[1]:
+        # The first line also holds what the server can do, after a NUL.
+        _, space, name = line.partition(b"\0")[0].rstrip(b"\n").partition(b" ")
+        if not space:
+            raise ValueError("git's list of tags is malformed")
+        names.append(name.decode(errors="replace"))
+    return names
 
 
 def release_tags():
@@ -3030,14 +3116,18 @@ def release_tags():
 
     Read from git's tags, all in one answer, not from GitHub's Releases: Omarchy tags
     and ships a release before it publishes the Release. Tags of any other shape are
-    dropped, and newest goes by version, never by name or the API's order.
+    dropped, and newest goes by version, never by name or GitHub's order. When the
+    API's rate limit is used up, the list comes from git's own address, which is larger.
     """
-    refs = api("git/matching-refs/tags/v")
-    if not isinstance(refs, list):
-        # A wrong answer from GitHub, which DOWNLOAD_ERRORS counts as a failed request.
-        raise ValueError("the tags API gave no list of tags")  # noqa: TRY004
-    names = (ref.get("ref") for ref in refs if isinstance(ref, dict))
-    tags = (name.removeprefix("refs/tags/") for name in names if isinstance(name, str) and name.startswith("refs/tags/"))
+    try:
+        names = api_refs()
+    except RateLimited as limited:
+        try:
+            names = git_refs()
+        except DOWNLOAD_ERRORS as error:
+            # The limit is what the user can do something about.
+            raise limited from error
+    tags = (name.removeprefix("refs/tags/") for name in names if name.startswith("refs/tags/"))
     return sorted((tag for tag in tags if TAG.fullmatch(tag)), key=version_key, reverse=True)
 
 
@@ -3053,7 +3143,7 @@ def channel_tag(channel):
     tags = release_tags()
     shaped = [tag for tag in tags if channel == "rc" or not is_prerelease(tag)]
     if not shaped:
-        raise ValueError("the tags API gave no usable release")
+        raise ValueError("the list of tags holds no usable release")
     return shaped[0], tags
 
 
@@ -3619,6 +3709,7 @@ def check(options, held):
     keep = own_tree and target is None
     if target is None:
         cache = cache_folder(options.home)
+        step = "look up the newest release"
         try:
             if not tag:
                 tag, tags = channel_tag(channel)
@@ -3633,10 +3724,11 @@ def check(options, held):
                     raise NoReview("there is no update, so there is no review to take back.")
                 return no_update(version, tag, channel, cache, tags)
             keep = keep and not (installed and installed >= wanted)
+            step = "download the release"
             target = fetch_release(tag, cache, held)
             fetch_notes(tag, target)
         except DOWNLOAD_ERRORS as error:
-            return fail("Couldn't download the release", error, options)
+            return fail(f"Couldn't {step}", error, options)
     check_tree(target, "release")
     packages = installed_packages()
     with reading_budget(READ_BUDGET):

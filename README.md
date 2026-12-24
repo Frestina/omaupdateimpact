@@ -196,7 +196,14 @@ at most 2 GiB and 100,000 files, folders and links. Its tar headers take at most
 16 MiB, 1 MiB for one file, and hold at most 100,000 records. Past that nothing is
 kept, and the run stops with exit 2 and says which limit the release passed. Without the
 notes, as when you are offline with a release already there, findings just don't
-say why. If GitHub's rate limit gets in the way, set `GITHUB_TOKEN`.
+say why.
+
+GitHub's API allows 60 requests an hour without a token, shared by everything behind
+your internet address. When they are used up, the check reads the list of tags from
+github.com instead, so it still runs, and only the reasons from the notes are missing.
+A `GITHUB_TOKEN` in the environment has its own, higher limit. The bar's plugin sees
+only the Omarchy shell's environment, not a terminal's.
+
 Colour shows on a terminal only, and `NO_COLOR` turns it off.
 
 Each finding that needs attention ends with an id in brackets. If you've seen one

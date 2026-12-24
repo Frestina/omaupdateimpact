@@ -105,13 +105,28 @@ there was no update. A tag can also come a little before its packages reach the
 mirror. Then the report covers an update that isn't delivered yet: a false alarm,
 not a miss. The archive is fetched by tag, so it needs no Release.
 
+That request is to GitHub's API, which allows 60 an hour without a token for one
+internet address, shared by everything behind it. When the rate limit is used up, and
+only then, the tags come from `https://github.com/omacom/omarchy.git/info/refs`, the
+list git itself asks for first, which doesn't count against the API. It isn't asked
+first, as it also holds every branch and pull request: 1.3 MB on 2026-12-25, where the
+API's answer is about 30 KiB. It is a plain GET. `git ls-remote` isn't used, as git's
+current protocol lists refs with a POST.
+
+The tags come last in that list, so one cut short has lost the newest, and could read
+as no update. So it is read by the length each line starts with, and it must be whole:
+the part that names the service, then the part with the refs, each ended by its
+`0000`, and nothing after. Any other answer is a failure. When both lists fail, the
+reason given is the rate limit, as that is what the user can do something about, and
+`unreachable` is `false`, as GitHub did answer. `--debug` shows both errors.
+
 "Newest" goes by version, not by name or date, so `v4.10.0` comes after `v4.9.0`
 and a stable patch can come after an RC. Whether a release is a prerelease goes by
 its tag.
 
 A tag must look like `v1.2.3` or `v1.2.3-rc1`, because it becomes a cache path. A
 tag argument of any other shape is exit 2 before anything else happens, even with
-`--target`. Tags from the API are held to the same shape.
+`--target`. Tags from GitHub are held to the same shape.
 
 If the target is what's installed, it says so, names any newer release on another
 channel, and exits 0: there is no update. Nothing is downloaded. If the list of
@@ -163,7 +178,16 @@ a release runs. If it fails, the version shows as "unknown".
 redirect doesn't carry it on, and the archive doesn't need it. It is never printed,
 even when it's malformed. A 401 with a token set is reported as a rejected token.
 A 403 or 429 with no requests left, or with `Retry-After`, is reported as the rate
-limit.
+limit, with the time it ends: "GitHub's rate limit is used up until 00:37. Try again
+then, or set GITHUB_TOKEN." The time is local, from `Retry-After` in seconds, or else
+from `x-ratelimit-reset`. It is rounded up to a whole minute, as a try before the end
+fails. When neither can be read, or the time has passed or is a day away, it says
+"used up. Try again later" instead. The token is named only when none is set and the
+request went to the API.
+
+A failure names its step. "Couldn't look up the newest release" is about the list of
+tags, before anything downloads, and "Couldn't download the release" is about the
+archive and the cache.
 
 On a terminal, stderr says what is downloading and counts the megabytes. GitHub
 doesn't send the archive's size, so the count is all there is to show. Off a
@@ -218,15 +242,16 @@ the last byte, and a read that is waiting stops at it:
 - the archive: 10 minutes. On 2026-12-02 GitHub sent v4.5.0's in 95 s and
   v4.5.0-rc3's in 126 s, at 1.4 MB/s for the slower. 10 minutes needs about
   300 KB/s, so a slower link can't check, and says the release took too long.
-- each API request: 2 minutes, and at most 16 MiB read. The largest, the list of
-  tags, was 30 KiB for 79 tags on 2026-12-05.
+- each other request: 2 minutes, and at most 16 MiB read. From the API the largest,
+  the list of tags, was 30 KiB for 79 tags on 2026-12-05. Git's own list was 1.3 MB on
+  2026-12-25.
 
 The archive's deadline is under the cache's 15-minute wait below, so a run waiting
 for the lock sees it freed, unless unpacking takes more than 5 minutes. Past it,
 the run stops as past a size limit, and says "The release took too long to
 download: it passed 10 minutes, so nothing was unpacked." The `failed` document
-has `unreachable: false`, as GitHub did answer. An API request past its deadline
-or size is a failed API request: choosing the release fails with exit 2, and notes
+has `unreachable: false`, as GitHub did answer. Any other request past its deadline
+or size is a failed request: choosing the release fails with exit 2, and notes
 leave one line and no file. The line says which limit it passed.
 
 After the archive, the release's notes come from `releases/tags/<tag>`, and are kept
@@ -1049,7 +1074,8 @@ disagree. It was checked against the shell in v4.0.6, v4.5.0 and v4.6.1.
 ### When it checks
 
 The command already knows when there is an update. With none, it makes one request
-to GitHub, for the list of tags, and downloads nothing. With one, it downloads
+to GitHub, for the list of tags, or a second when the API's rate limit is used up, and
+downloads nothing. With one, it downloads
 that release once and keeps it in the cache, so later checks read it from there. So
 the download, about 200 MB, happens once, when a new release appears.
 

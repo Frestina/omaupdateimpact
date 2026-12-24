@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import datetime
 import errno
 import gzip
 import importlib.machinery
@@ -3127,6 +3128,24 @@ def tag_refs(*tags):
     return json.dumps([{"ref": f"refs/tags/{tag}", "object": {"type": "commit"}} for tag in tags]).encode()
 
 
+def packet(line):
+    """A line as git sends it: its length in four hex digits, which count too, and then the line."""
+    return f"{len(line) + 4:04x}{line}".encode()
+
+
+def git_list(*tags):
+    """GitHub's answer to info/refs, as git reads it: a branch, a pull request, then each tag and what it points at."""
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    names = ["refs/heads/fictional", "refs/pull/7/head"]
+    for tag in tags:
+        names += [f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"]
+    return b"".join([
+        packet("# service=git-upload-pack\n"), b"0000",
+        packet(f"{sha} HEAD\0multi_ack symref=HEAD:refs/heads/fictional agent=git/fictional\n"),
+        *(packet(f"{sha} {name}\n") for name in names), b"0000",
+    ])
+
+
 class ProgramCase(unittest.TestCase):
     """Runs main() on small fictional trees."""
 
@@ -3192,11 +3211,11 @@ class ProgramCase(unittest.TestCase):
                 mock.patch.object(impact, "installed_packages", return_value=packages):
             return self.run_main(*args)
 
-    def assert_download_failed(self, result):
+    def assert_download_failed(self, result, step="download the release"):
         code, out, err = result
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(len(err.splitlines()), 1)
-        self.assertIn("Couldn't download the release", err)
+        self.assertTrue(err.startswith(f"Couldn't {step}: "), err)
         self.assertEqual(list(self.cache.glob("*/*")), [])
 
 
@@ -3491,25 +3510,28 @@ class Json(ProgramCase):
             "a timeout while reading": (io.BytesIO(listed), Breaks(TimeoutError("The read operation timed out"))),
             "an archive cut off": (io.BytesIO(listed), Breaks(ConnectionResetError(errno.ECONNRESET, "Connection reset"))),
         }
+        steps = {1: "look up the newest release", 2: "download the release"}
         for name, answers in failures.items():
             with self.subTest(name):
                 shutil.rmtree(self.cache, ignore_errors=True)
                 code, out, err = self.download(*answers, args=("--channel", "rc", "--json"))
                 document = json.loads(out)
                 self.assertEqual((code, document["result"], document["unreachable"]), (2, "failed", True))
-                # The reason reads as it did before.
-                self.assertTrue(document["reason"].startswith("Couldn't download the release: "), document["reason"])
+                step = steps[len(answers)]
+                self.assertTrue(document["reason"].startswith(f"Couldn't {step}: "), document["reason"])
                 self.assertEqual(err, document["reason"] + "\n")
 
     def test_an_answer_from_github_isnt_unreachable(self):
         failures = {
-            "a rate limit": refused(403, x_ratelimit_remaining="0"),
-            "a server error": refused(500),
-            "a bad answer": io.BytesIO(b"not json"),
+            "a rate limit": (refused(403, x_ratelimit_remaining="0"), refused(500)),
+            # GitHub answered the first request, so it was reached.
+            "a rate limit, then no answer": (refused(403, x_ratelimit_remaining="0"), URLError(TimeoutError("timed out"))),
+            "a server error": (refused(500),),
+            "a bad answer": (io.BytesIO(b"not json"),),
         }
-        for name, answer in failures.items():
+        for name, answers in failures.items():
             with self.subTest(name):
-                code, out, _ = self.download(answer, args=("--channel", "rc", "--json"))
+                code, out, _ = self.download(*answers, args=("--channel", "rc", "--json"))
                 self.assertEqual((code, json.loads(out)["unreachable"]), (2, False))
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional"):
             code, out, _ = self.download(refused(401), args=("--channel", "rc", "--json"))
@@ -4396,7 +4418,9 @@ class Tags(ProgramCase):
         for channel in ("stable", "rc"):
             for body in (tag_refs("../../x"), tag_refs("v1.2.3/../.."), b'[{"ref": "refs/tags/../../x"}]'):
                 with self.subTest(channel=channel, body=body):
-                    self.assert_download_failed(self.download(io.BytesIO(body), args=("--channel", channel)))
+                    self.assert_download_failed(
+                        self.download(io.BytesIO(body), args=("--channel", channel)), "look up the newest release",
+                    )
         self.assertFalse((self.base / "x").exists())
 
     def test_the_listing_skips_tags_of_another_shape(self):
@@ -5441,7 +5465,7 @@ class Deadlines(ProgramCase):
         self.serve(self.TAGS, self.listing(), pause=600, first=2)
         (code, out, err), took = self.timed("--channel", "stable")
         self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, "Couldn't download the release: GitHub's answer to git/matching-refs/tags/v took more than 1 second\n")
+        self.assertEqual(err, "Couldn't look up the newest release: GitHub's answer to git/matching-refs/tags/v took more than 1 second\n")
         self.assertLess(took, 5)
 
     def test_an_answer_that_trickles_stops_at_its_deadline(self):
@@ -5481,7 +5505,7 @@ class Deadlines(ProgramCase):
         code, out, err = self.run_main("--channel", "stable", "--json")
         self.assertEqual(code, 2)
         many = impact.size(len(self.listing()) - 1)
-        reason = f"Couldn't download the release: GitHub's answer to git/matching-refs/tags/v passed {many}"
+        reason = f"Couldn't look up the newest release: GitHub's answer to git/matching-refs/tags/v passed {many}"
         self.assertEqual(json.loads(out), impact.failure(reason))
         self.assertEqual(err, reason + "\n")
 
@@ -5575,27 +5599,67 @@ class FullDisk(ProgramCase):
 
 class RateLimits(ProgramCase):
     def api_failure(self, error):
-        return self.download(error, args=("--channel", "stable"))
+        """The API turns the list of tags down, and so does github.com, if it is asked."""
+        return self.download(error, refused(503), args=("--channel", "stable"))
 
-    def assert_limited(self, result, advice):
+    def assert_limited(self, result, advice, step="look up the newest release", problem="used up"):
         code, out, err = result
         self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, f"Couldn't download the release: GitHub's rate limit is used up. {advice}\n")
+        self.assertEqual(err, f"Couldn't {step}: GitHub's rate limit is {problem}. {advice}\n")
 
     def test_a_403_with_no_requests_left_says_so(self):
         self.assert_limited(self.api_failure(refused(403, x_ratelimit_remaining="0")), "Try again later, or set GITHUB_TOKEN.")
 
     def test_a_429_and_a_retry_after_say_so_too(self):
-        for error in (refused(429, x_ratelimit_remaining="0"), refused(403, retry_after="60"), refused(429, retry_after="60")):
+        for error in (refused(429, x_ratelimit_remaining="0"), refused(403, retry_after="soon"), refused(429, retry_after="soon")):
             with self.subTest(code=error.code):
                 self.assert_limited(self.api_failure(error), "Try again later, or set GITHUB_TOKEN.")
+
+    def at(self, clock):
+        """Make it this time on 2026-12-25, in this machine's own zone, and give it in seconds."""
+        when = datetime.datetime.fromisoformat(f"2026-12-25T{clock}").astimezone()
+        self.enterContext(mock.patch.object(impact, "now", return_value=when))
+        return int(when.timestamp())
+
+    def test_it_says_when_the_limit_resets_in_local_time(self):
+        present = self.at("00:12:10")
+        then = "Try again then, or set GITHUB_TOKEN."
+        cases = {
+            # The limit of 2026-12-25 reset at 00:36:25, so a try at 00:36 would have failed.
+            "00:37": refused(403, x_ratelimit_remaining="0", x_ratelimit_reset=str(present + 24 * 60 + 15)),
+            "00:36": refused(429, x_ratelimit_remaining="0", x_ratelimit_reset=str(present + 23 * 60 + 50)),
+            "00:14": refused(403, retry_after="60"),
+            # Retry-After is about this request, and the reset about the hour's count.
+            "00:15": refused(429, retry_after="120", x_ratelimit_remaining="12", x_ratelimit_reset=str(present + 3000)),
+        }
+        for clock, error in cases.items():
+            with self.subTest(clock):
+                self.assert_limited(self.api_failure(error), then, problem=f"used up until {clock}")
+
+    def test_a_reset_that_cant_be_read_or_said_is_left_out(self):
+        present = self.at("00:12:10")
+        for value in ("", "soon", "-5", "1.5", "9" * 12, "9" * 40, "\u0661", str(present - 1), str(present + 24 * 3600)):
+            with self.subTest(value):
+                error = refused(403, x_ratelimit_remaining="0", x_ratelimit_reset=value)
+                self.assert_limited(self.api_failure(error), "Try again later, or set GITHUB_TOKEN.")
+
+    def test_the_notes_say_when_the_limit_resets_too(self):
+        reset = self.at("00:12:10") + 24 * 60
+        with mock.patch.object(impact, "api", side_effect=impact.RateLimited(impact.rate_limit(
+            refused(403, x_ratelimit_remaining="0", x_ratelimit_reset=str(reset)).headers, token_helps=True,
+        ))):
+            code, _, err = self.download(io.BytesIO(self.archive()))
+        self.assertEqual((code, err), (0, (
+            "Couldn't fetch the release notes, so no finding says why: GitHub's rate limit is used up until 00:37. "
+            "Try again then, or set GITHUB_TOKEN.\n"
+        )))
 
     def test_a_token_that_is_already_set_is_not_suggested(self):
         with mock.patch.dict(os.environ, GITHUB_TOKEN="fictional"):
             self.assert_limited(self.api_failure(refused(403, x_ratelimit_remaining="0")), "Try again later.")
 
     def test_the_archive_is_not_helped_by_a_token(self):
-        self.assert_limited(self.download(refused(429, retry_after="60")), "Try again later.")
+        self.assert_limited(self.download(refused(429, retry_after="soon")), "Try again later.", "download the release")
 
     def test_other_refusals_stay_as_they_are(self):
         for error in (refused(401), refused(403), refused(403, x_ratelimit_remaining="12"), refused(404), refused(500, retry_after="60")):
@@ -5603,7 +5667,7 @@ class RateLimits(ProgramCase):
                 code, _, err = self.api_failure(error)
                 self.assertEqual(code, 2)
                 self.assertNotIn("rate limit", err)
-                self.assertIn("Couldn't download the release: HTTP Error", err)
+                self.assertIn("Couldn't look up the newest release: HTTP Error", err)
 
 
 class Tokens(ProgramCase):
@@ -5645,7 +5709,7 @@ class Tokens(ProgramCase):
                         mock.patch.object(impact.urllib.request, "urlopen") as urlopen:
                     code, out, err = self.run_main("--channel", "stable", *flags)
                     self.assertEqual((code, out), (2, ""))
-                    self.assertTrue(err.endswith("Couldn't download the release: GITHUB_TOKEN holds characters a request header can't carry\n"))
+                    self.assertTrue(err.endswith("Couldn't look up the newest release: GITHUB_TOKEN holds characters a request header can't carry\n"))
                     self.assertNotIn("fictional", err)
                     self.assertNotIn("secret", err)
                     urlopen.assert_not_called()
@@ -5658,7 +5722,7 @@ class Tokens(ProgramCase):
                     mock.patch.object(impact.urllib.request, "urlopen", side_effect=refused(401)):
                 code, out, err = self.run_main("--channel", "stable", *flags)
                 self.assertEqual((code, out), (2, ""))
-                self.assertTrue(err.endswith("Couldn't download the release: GitHub rejected GITHUB_TOKEN. Fix it or unset it.\n"))
+                self.assertTrue(err.endswith("Couldn't look up the newest release: GitHub rejected GITHUB_TOKEN. Fix it or unset it.\n"))
                 self.assertNotIn("fictional", err)
 
     def test_a_redirect_drops_the_token(self):
@@ -5668,6 +5732,40 @@ class Tokens(ProgramCase):
             listing, None, 302, "Found", {}, "https://elsewhere.invalid/",
         )
         self.assertFalse(followed.has_header("Authorization"))
+
+
+class GitList(unittest.TestCase):
+    """Reading git's own list of refs. The tags come last, so a list cut short must never pass for the list."""
+
+    def test_every_ref_is_read(self):
+        self.assertEqual(impact.read_refs(git_list("v1.2.3", "v2.0.0-rc1")), [
+            "HEAD", "refs/heads/fictional", "refs/pull/7/head",
+            "refs/tags/v1.2.3", "refs/tags/v1.2.3^{}", "refs/tags/v2.0.0-rc1", "refs/tags/v2.0.0-rc1^{}",
+        ])
+
+    def test_a_list_cut_anywhere_is_refused(self):
+        whole = git_list("v1.2.3", "v2.0.0-rc1")
+        for end in range(len(whole)):
+            with self.subTest(end=end), self.assertRaises(ValueError):
+                impact.read_refs(whole[:end])
+
+    def test_a_malformed_list_is_refused(self):
+        service, line = packet("# service=git-upload-pack\n") + b"0000", packet("0123 refs/tags/v1.2.3\n")
+        bad = {
+            "a page": b"<!DOCTYPE html>",
+            "a length that isn't hex": service + b"00zz" + line[4:] + b"0000",
+            "a signed length": service + b"+" + line[1:] + b"0000",
+            "a length shorter than itself": service + b"0" + line + b"0000",
+            "a length past its line": service + b"0fff" + line[4:] + b"0000",
+            "another service": packet("# service=git-receive-pack\n") + b"0000" + line + b"0000",
+            "no service": line + b"0000",
+            "a third part": service + line + b"0000" + line + b"0000",
+            "a line with no name": service + packet("0123\n") + b"0000",
+            "something after the end": service + line + b"0000" + b"\n",
+        }
+        for name, data in bad.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                impact.read_refs(data)
 
 
 class TagsApi(ProgramCase):
@@ -5687,7 +5785,9 @@ class TagsApi(ProgramCase):
         for channel, answers in bodies.items():
             for body in answers:
                 with self.subTest(channel=channel, body=body):
-                    self.assert_download_failed(self.download(io.BytesIO(body), args=("--channel", channel)))
+                    self.assert_download_failed(
+                        self.download(io.BytesIO(body), args=("--channel", channel)), "look up the newest release",
+                    )
 
 
 class Channels(ProgramCase):
@@ -5701,6 +5801,8 @@ class Channels(ProgramCase):
         super().setUp()
         self.listing = tag_refs("v2.0.0-rc2", "v2.0.0-rc1", "v1.2.3", "v1.2.2")
         self.listing_error = None
+        # What github.com says to git's own request, or None when it turns that down too.
+        self.git_listing = None
 
     def stub(self, version, channel):
         directory = self.base / "stub"
@@ -5721,8 +5823,12 @@ class Channels(ProgramCase):
         self.urls.append(url)
         if url.endswith("/git/matching-refs/tags/v"):
             if self.listing_error:
-                raise self.listing_error
+                raise self.listing_error() if callable(self.listing_error) else self.listing_error
             return io.BytesIO(self.listing)
+        if "/info/refs" in url:
+            if self.git_listing is None:
+                raise refused(503)
+            return io.BytesIO(self.git_listing)
         if url.endswith("/releases/latest"):
             return io.BytesIO(b'{"tag_name": "v1.2.2"}')
         if "/releases?" in url:
@@ -5794,7 +5900,7 @@ class Channels(ProgramCase):
         self.listing = tag_refs("v2.0.0-rc2", "v2.0.0-beta1")
         code, out, err = self.fetch()
         self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, "Couldn't download the release: the tags API gave no usable release\n")
+        self.assertEqual(err, "Couldn't look up the newest release: the list of tags holds no usable release\n")
 
     def test_rc_takes_the_newest_release(self):
         self.on_channel("rc")
@@ -6030,7 +6136,7 @@ class Channels(ProgramCase):
         self.on_channel("stable", version="1.2.3-1")
         self.listing_error = OSError("no network")
         code, out, err = self.fetch(own_tree=True)
-        self.assertEqual((code, out, err), (2, "", "Couldn't download the release: no network\n"))
+        self.assertEqual((code, out, err), (2, "", "Couldn't look up the newest release: no network\n"))
 
     def test_up_to_date_names_the_rate_limit_when_that_stopped_the_listing(self):
         self.on_channel("stable", version="1.2.3-1")
@@ -6038,6 +6144,91 @@ class Channels(ProgramCase):
         code, out, _ = self.fetch("v1.2.3", own_tree=True)
         self.assertEqual(code, 0)
         self.assertIn("Couldn't check for newer releases on other channels. GitHub's rate limit", out)
+
+    API = "https://api.github.com/repos/omacom/omarchy/git/matching-refs/tags/v"
+    GIT = "https://github.com/omacom/omarchy.git/info/refs?service=git-upload-pack"
+
+    def limited(self, *tags):
+        """The API's rate limit is used up, and github.com lists these tags."""
+        # A new error each time, as reading one closes it.
+        self.listing_error = partial(refused, 403, x_ratelimit_remaining="0")
+        self.git_listing = git_list(*tags)
+
+    def test_with_the_rate_limit_used_up_the_release_comes_from_gits_list(self):
+        for channel, tag in (("stable", "v1.10.0"), ("rc", "v2.0.0-rc2")):
+            with self.subTest(channel=channel):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                self.on_channel(channel)
+                self.listing_error = None
+                self.listing = tag_refs("v1.10.0", "v1.9.0", "v2.0.0-rc2")
+                usual = self.fetch()
+                self.assertEqual(self.urls[0], self.API)
+                self.assertNotIn(self.GIT, self.urls)
+                shutil.rmtree(self.cache)
+                # A tag of another shape, and what a tag points at, aren't releases.
+                self.limited("v1.10.0", "v1.9.0", "v2.0.0-rc2", "v3.0.0-beta1")
+                self.assertEqual(self.fetch(), usual)
+                self.assertEqual(self.urls[:2], [self.API, self.GIT])
+                self.assert_downloaded(tag)
+
+    def test_with_the_rate_limit_used_up_the_hint_comes_from_gits_list(self):
+        self.on_channel("stable", version="1.2.3-1")
+        self.limited("v1.2.3", "v2.0.0-rc2")
+        for args in ((), ("v1.2.3",)):
+            with self.subTest(args=args):
+                code, out, err = self.fetch(*args, own_tree=True)
+                self.assertEqual((code, err, self.urls), (0, "", [self.API, self.GIT]))
+                self.assertIn("Newer on the rc channel: v2.0.0-rc2.", out)
+
+    def test_only_the_rate_limit_leads_to_gits_list(self):
+        self.on_channel("stable")
+        self.git_listing = git_list("v1.2.3")
+        for error in (refused(500), refused(401), refused(403), refused(404), URLError("no network"), TimeoutError("timed out")):
+            with self.subTest(error=error):
+                self.listing_error = error
+                self.assert_download_failed(self.fetch(), "look up the newest release")
+                self.assertEqual(self.urls, [self.API])
+        self.listing_error, self.listing = None, b"not json"
+        self.assert_download_failed(self.fetch(), "look up the newest release")
+        self.assertEqual(self.urls, [self.API])
+
+    def test_a_git_list_cut_short_never_reads_as_no_update(self):
+        # Whole, it holds v1.2.4. Cut before it, the newest would be what is installed.
+        self.on_channel("stable", version="1.2.3-1")
+        self.limited("v1.2.3", "v1.2.4")
+        whole = self.git_listing
+        ends = {
+            "in the middle of a line": whole.index(b"v1.2.4") + 3,
+            "between two lines": whole.index(b"v1.2.4") - len("0000") - 41 - len("refs/tags/"),
+            "before the tags": whole.index(b"refs/tags/v1.2.3") - 4 - 41,
+            "after the first part": whole.index(b"0000") + 4,
+            "before the end": len(whole) - 4,
+        }
+        for name, end in ends.items():
+            with self.subTest(name):
+                self.git_listing = whole[:end]
+                code, out, err = self.fetch(own_tree=True)
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(
+                    err, "Couldn't look up the newest release: GitHub's rate limit is used up. Try again later, or set GITHUB_TOKEN.\n",
+                )
+                self.assertIn("cut short", self.fetch("--debug", own_tree=True)[2])
+
+    def test_when_both_lists_fail_the_reason_is_the_rate_limit(self):
+        self.on_channel("stable")
+        self.limited()
+        for listing in (None, b"<!DOCTYPE html>"):
+            with self.subTest(listing=listing):
+                self.git_listing = listing
+                code, out, _ = self.fetch("--json")
+                self.assertEqual(code, 2)
+                self.assertEqual(json.loads(out), impact.failure(
+                    "Couldn't look up the newest release: GitHub's rate limit is used up. Try again later, or set GITHUB_TOKEN.",
+                ))
+        self.git_listing = None
+        err = self.fetch("--debug")[2]
+        self.assertIn("HTTP Error 503", err)
+        self.assertIn("RateLimited: GitHub's rate limit is used up.", err)
 
     def test_up_to_date_names_a_rejected_token_when_that_stopped_the_listing(self):
         self.on_channel("stable", version="1.2.3-1")
