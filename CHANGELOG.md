@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.17 (2026-12-27)
 
 - A description of yours is shown only in a plain binding. 0.3.16 could still take a
   command for one: from a table inside `hl.bind`'s options, before a table such as

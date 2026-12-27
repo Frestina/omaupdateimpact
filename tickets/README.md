@@ -122,4 +122,4 @@ when.
 | 060 | [Release 0.3.14](060-release-0-3-14.md) | 057, 058, 059 | in progress |
 | 062 | [Release 0.3.15](062-release-0-3-15.md) | 061 | in progress |
 | 064 | [Release 0.3.16](064-release-0-3-16.md) | 063 | in progress |
-| 066 | [Release 0.3.17](066-release-0-3-17.md) | 065 | todo |
+| 066 | [Release 0.3.17](066-release-0-3-17.md) | 065 | in progress |
