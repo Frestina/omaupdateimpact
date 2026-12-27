@@ -54,6 +54,11 @@ Paths already ruled out are not here; they are under
 
 ## Limits to keep watching
 
+- **A command built from a variable that isn't text written in the file.** With
+  `local home = os.getenv("HOME")`, a binding that runs `home .. "/bin/x"` is "your
+  binding without a description", though the join can only be text. It is compared, and
+  named by its line. The same call written in the join keeps the description. Waits for
+  someone to miss it.
 - **A function written in a default binding is read up to its first comma.** So a
   change after it isn't seen as one. In v4.5.0 to v4.6.3 only `jis.lua`'s zoom in is
   cut. The rule for your descriptions reads past it, and left the defaults as they were.
