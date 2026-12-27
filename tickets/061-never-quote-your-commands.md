@@ -50,8 +50,7 @@ A binding with a description, and a computed key in a call that can be read, did
   title and the detail, as an id is made from those. A default's command may still
   be shown: it is Omarchy's.
 - **A call of yours that can't be read in full** is named by its line, in the
-  evidence, and never quoted. It stays `unknown`. The expression of a computed key in
-  a call that can be read is still shown: it is the key, not the command.
+  evidence, and never quoted. It stays `unknown`.
 - **The prediction** no longer holds the report. It keeps what `--after` needs from
   it, as data: the migrations whose removals couldn't be read, and for each file of
   yours the migrations that looked like they would edit it. `--after`'s own report
@@ -74,6 +73,19 @@ A binding with a description, and a computed key in a call that can be read, did
   - `--after` gives the same report from a prediction of each shape
   - a kept prediction with a report is rewritten without it, by a run with an update
     and by one with none, and `--after` writes nothing
+- **Review follow-ups.**
+  - A description left out before options, as in
+    `o.bind("SUPER + M", "run fictional-secret", { locked = true })`, puts the command
+    in the title. Options aren't a command. A table there is one only when it has a
+    key that Omarchy's `command_from` takes, such as `omarchy` or `launch`.
+  - A computed key of yours is never quoted, only named by its line. Its expression can
+    hold a command too, as in `hl.bind(key(hl.dsp.exec_cmd("run fictional-secret")),
+    "x")`, and no rule about what reads as a key is sure to catch every one.
+  - The text report gives the line of a computed key of yours and of a call that can't
+    be read, on a `Fix:` line. Only `--json` had it.
+  - A string or block comment that hides calls after it, in your file or the
+    defaults, is `unknown`: `local x = "abc`, `local x = [[abc` and `--[[ abc`. All
+    three gave exit 0 with a clash after them. This was in the backlog.
 
 ## Not in this ticket
 
@@ -93,3 +105,8 @@ A binding with a description, and a computed key in a call that can be read, did
 - [x] Each new test fails without its fix.
 - [x] The spec, the README, `docs/json.md` and the changelog say what changed.
 - [x] `tests/run` passes.
+- [x] Options in the command's place don't make the command a description.
+- [x] No expression of a computed key of yours is in any output.
+- [x] The text report names the line of each call of yours it couldn't compare.
+- [x] A quote, `[[` or `--[[` left open before a binding is `unknown`, never clear,
+      also when a call before it was read.

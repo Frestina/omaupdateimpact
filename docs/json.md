@@ -129,8 +129,8 @@ is about. Otherwise it is `null`, and so it is when the notes couldn't be fetche
 | `evidence` | The line in the notes, such as `.omaupdateimpact-notes.md:328`. |
 
 No finding quotes the command of a binding of yours, as it can hold a password. One
-without a description is "your binding without a description", and `evidence` has its
-line.
+without a description is "your binding without a description". One whose key is
+computed or that can't be read isn't quoted at all. `evidence` and `fix` have the line.
 
 Evidence in your home starts with `~`, and a line is `path:line`. Other paths are
 inside an Omarchy tree, such as `migrations/1700000001.sh`. The notes are kept in the

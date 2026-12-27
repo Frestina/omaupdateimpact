@@ -311,9 +311,9 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
 - Bindings are read as text, so a computed key can't be compared. In the defaults
   it is a note while its expression stays the same in both versions, even if a
   loop's range changes. If the expression changes, or the key is in your own
-  bindings, it is reported as a limit. So is a binding of yours with a quote or a
-  bracket missing, and nothing after it is read. A binding or an unbind inside an
-  `if` counts as always on.
+  bindings, it is reported as a limit. So is a quote or a bracket missing in your
+  bindings, or a comment left open, as nothing after it can be read. A binding or an
+  unbind inside an `if` counts as always on.
 - Migrations are read as text. A removal it can't name, such as `"$package"`, a
   list filled from `$(...)` or `mapfile`, or one in a string for `bash -c` or
   `eval`, is reported as a limit, and you check that migration by hand. A list the
@@ -341,10 +341,10 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
   or nested too deep to read, is reported as a limit, and so is a Lua file of the
   defaults over 256 KiB. A word that could be more than 64 paths, a variable set to
   more than 64 values, or a value longer than any path, is only known when it runs.
-  A binding call that never closes is a computed key. Notes over 256 KiB give no
-  reasons. If reading a release still takes more than 2 minutes of CPU time, the
-  run stops with exit 2 and says so, and nothing is compared. A real release takes
-  about 3 seconds.
+  A binding call that never closes, or a string left open, makes the rest of its file
+  a computed key. Notes over 256 KiB give no reasons. If reading a release still
+  takes more than 2 minutes of CPU time, the run stops with exit 2 and says so, and
+  nothing is compared. A real release takes about 3 seconds.
 - Your files are read as text. A command called from a binary isn't seen. A file
   that can't be read, or a text file over 10 MiB, is reported as a limit. A broken
   link counts, so remove the ones you don't need.
@@ -368,7 +368,8 @@ It reads your config, so here is what it does with it.
 
 - **It never quotes what your bindings run,** as a command can hold a password. A
   binding is named by its description, or as "your binding without a description",
-  with its line. A description is shown as you wrote it.
+  with its line, and a computed key by its line alone. A description is shown as you
+  wrote it.
 - **It changes nothing.** The only thing it writes is its cache, the prediction for
   `--after` included. `--ack`, and "Mark
   reviewed" in the panel, add a line to `~/.config/omaupdateimpact/reviewed`.

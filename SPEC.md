@@ -54,6 +54,10 @@ answers one question: what will this update do to my machine?
    the clipboard when the user clicks it, and starts nothing. What happens when
    they paste it into an agent is theirs and the agent's.
 5. **A finding without evidence.** Each one can name the line or file behind it.
+6. **Your own text kept or passed on without need.** Your files can hold passwords
+   and tokens. What the tool stores, copies to the clipboard or hands to another
+   program holds only what that feature needs, and never the command of a binding of
+   yours.
 
 ## Product shape
 
@@ -382,18 +386,19 @@ Reading the defaults costs no more than their size, as a release can be crafted:
   it doesn't read as a word of the sentence: v4.6.0's `dictation.lua` binds
   `key`, and the title says "The key in the variable key isn't the same in both
   versions".
-- A call's name inside a string isn't a call.
+- A call's name inside a string isn't a call. But a string or a block comment left
+  open hides every call after it, so then the rest of the file is one call that can't
+  be read, whatever was read before it.
 
 In your own bindings, a call can also give its command away where a key or a
 description goes, so what is shown is checked first:
 
-- A computed key's expression is shown only when it reads as one Lua value, and its
-  call has a command of its own. `o.bind(table.unpack({...}))` hasn't, so its one
-  argument can hold the command. Otherwise the call is one that can't be read in
-  full, and is named by its line.
+- A computed key of yours is named by its line, and its expression is never shown. It
+  can hold the command, as in `o.bind(table.unpack({...}))`.
 - A description is shown only when its call has every command it takes. In
   `o.bind("SUPER + M", "run it")` the description was left out, so what is in its
-  place is the command.
+  place is the command. Options in the command's place aren't one: a table is a
+  command only with a key Omarchy's helper takes, such as `omarchy` or `launch`.
 - `hl.bind`'s description is read from its options, and not from inside a string.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
@@ -640,8 +645,9 @@ and `unknown`. An `unknown` also says whether the rest of its check still stood.
 No finding quotes the command of a binding of yours, as it can hold a password or a
 token, and a finding goes on to the reviewed file, the panel and an agent's prompt. A
 binding of yours is named by its description. One with none is "your binding without a
-description", and one the reader can't read in full isn't quoted at all. The evidence
-gives the line of each, and so does a clash's fix. The line is in neither the title
+description", and one the reader can't read in full, or whose key is computed, isn't
+quoted at all. The evidence gives the line of each, and so does its fix, as the text
+report shows no evidence. The line is in neither the title
 nor the detail, as the id is made from those. A default's command may be shown, as it
 is Omarchy's.
 

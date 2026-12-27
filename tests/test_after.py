@@ -525,14 +525,19 @@ class NeverYourCommands(AfterCase):
 
     def test_no_command_is_in_anything_a_check_makes(self):
         both = 'o.bind("SUPER + M", "Music", "play")\n' + UNDESCRIBED[0]
-        for call in (*UNDESCRIBED, *UNREADABLE, both):
+        options = f'o.bind("SUPER + M", "run {SECRET}", {{ locked = true }})'
+        computed = f'hl.bind(key(hl.dsp.exec_cmd("run {SECRET}")), "x")'
+        for call in (*UNDESCRIBED, *UNREADABLE, both, options, computed):
             with self.subTest(call):
                 self.bindings(call + "\n")
                 document, code, err = self.predict()
                 kept = (self.release / impact.PREDICTION).read_text()
                 made = [json.dumps(document), err, kept, self.text(), self.prompt(document, code)]
                 clashes = self.findings(document, "attention", "bindings")
-                self.assertEqual(len(clashes), 0 if call in UNREADABLE else 1)
+                self.assertEqual(len(clashes), 0 if call in (*UNREADABLE, computed) else 1)
+                if not clashes:
+                    # The text report shows no evidence, so its fix has the line.
+                    self.assertRegex(" ".join(self.text().split()), r"Limits of this check .*Fix: .* line 1 of ~/.config/hypr/")
                 for finding in clashes:
                     made += [json.dumps(self.predict("--ack", finding["id"])[0]),
                              (self.base / "config/omaupdateimpact/reviewed").read_text()]

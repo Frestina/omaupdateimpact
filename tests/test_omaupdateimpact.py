@@ -332,13 +332,11 @@ class CompareBindings(unittest.TestCase):
         self.assertEqual(titles(compare("", 'hl.bind(key, "x", {})'), "unknown"), [
             "The key in the variable key isn't the same in both versions, so it wasn't compared."
         ])
-        self.assertEqual(titles(compare("", "", 'hl.bind(key, "x", {})'), "unknown"), ["Your key in the variable key wasn't compared."])
 
     def test_a_computed_key_that_only_starts_with_a_name_reads_as_before(self):
         self.assertEqual(titles(compare("", 'hl.bind(key .. "x", "x", {})'), "unknown"), [
             "The computed key key..\"x\" isn't the same in both versions, so it wasn't compared."
         ])
-        self.assertEqual(titles(compare("", "", 'hl.bind(key .. "x", "x", {})'), "unknown"), ['Your computed key key.."x" wasn\'t compared.'])
 
     def test_a_new_computed_key_is_unknown(self):
         self.assertEqual(len(titles(compare("", 'o.bind("SUPER + " .. n, "x", "y")'), "unknown")), 1)
@@ -351,7 +349,7 @@ class CompareBindings(unittest.TestCase):
 
     def test_a_computed_key_of_the_users_is_unknown(self):
         findings = compare("", "", 'o.bind("SUPER + " .. n, "x", "y")')
-        self.assertIn('"SUPER + "..n', titles(findings, "unknown")[0])
+        self.assertEqual(titles(findings, "unknown"), ["1 computed key of yours wasn't compared."])
 
     def test_a_computed_unbind_of_the_users_is_unknown(self):
         self.assertEqual(len(titles(compare("", "", 'hl.unbind("SUPER + " .. n)'), "unknown")), 1)
@@ -676,39 +674,87 @@ class YourCommands(unittest.TestCase):
                 with self.subTest(call, after=after):
                     found = self.found('hl.unbind("SUPER + M")\n' + call + after)
                     [finding] = [finding for finding in found if finding.level == "unknown"]
-                    self.assertEqual(finding.title, "1 binding call of yours couldn't be read in full, so it wasn't compared.")
+                    self.assertEqual(finding.title, "Part of ~/.config/hypr/bindings.lua couldn't be read, so any binding "
+                                                    "there wasn't compared.")
                     self.assertEqual(finding.evidence, ["~/.config/hypr/bindings.lua:2"])
-                    self.assertIn("Nothing after it was read", finding.detail)
+                    self.assertEqual(finding.fix, "Look for a missing quote or bracket from line 2 of "
+                                                  "~/.config/hypr/bindings.lua on, and run this again.")
 
-    def test_a_computed_key_shows_only_when_it_is_a_key(self):
-        self.assertEqual(titles(self.found(f'o.bind("SUPER + " .. n, "", "run {SECRET}")'), "unknown"),
-                         ['Your computed key "SUPER + "..n wasn\'t compared.'])
-        for call in (
-            # With no command of its own, the call's one argument can hold it.
+    def test_what_hides_the_calls_after_it_is_unknown_and_never_clear(self):
+        before = 'o.bind("SUPER + N", "B", "c")\n'
+        after = '\no.bind("SUPER + M", "Mine", "x")\n'
+        for opened in ('local x = "abc', "local x = 'abc", "local x = [[abc", "local x = [==[abc ]]", "--[[ abc", "--[==[ abc ]]"):
+            for first, line in (("", 1), (before, 2)):
+                for rest in (after, after * 2, ""):
+                    with self.subTest(opened, first=first, rest=rest):
+                        user = first + opened + rest
+                        [finding] = [finding for finding in self.found(user) if finding.level == "unknown"]
+                        self.assertEqual(finding.evidence, [f"~/.config/hypr/bindings.lua:{line}"])
+                        self.assertEqual(list(parse(user).binds), ["SUPER + N"] if first else [])
+                        # The defaults alike, where what is the same in both versions is a note.
+                        defaults = self.DEFAULTS + opened + rest
+                        self.assertEqual(len(titles(compare(self.DEFAULTS, defaults), "unknown")), 1)
+                        self.assertEqual(titles(compare(defaults, defaults), "unknown"), [])
+
+    def test_a_string_or_comment_that_ends_hides_nothing(self):
+        for text in ('local x = "a\\"b"', "local x = 'it\\'s'", 'local x = ""', "local x = [[]]", "local x = [[a\nb]]",
+                     "local x = [==[a ]] b]==]", "--[[ a\nb ]]", "--[==[ a ]] b ]==]", "-- it's", "---[[ a"):
+            with self.subTest(text):
+                parsed = parse(f'{text}\no.bind("SUPER + M", "Mine", "x")')
+                self.assertEqual((list(parsed.binds), parsed.unread), (["SUPER + M"], []))
+
+    def test_a_computed_key_is_named_by_its_line_alone(self):
+        calls = (
+            f'o.bind("SUPER + " .. n, "", "run {SECRET}")',
+            # An expression that holds the command.
             f'o.bind(table.unpack({{ "SUPER + M", "Mine", "run {SECRET}" }}))',
+            f'hl.bind(key(hl.dsp.exec_cmd("run {SECRET}")), "x")',
+            f'hl.unbind(key("run {SECRET}"))',
             # A quote missing, in a call that closes all the same.
             f'o.bind("SUPER + M, "Mine", "a; {SECRET}) b)", "c, d, e)',
-        ):
+        )
+        for call in calls:
             with self.subTest(call):
-                [title] = titles(self.found(call), "unknown")
-                self.assertIn("couldn't be read in full", title)
+                [finding] = [finding for finding in self.found("\n" + call) if finding.level == "unknown"]
+                self.assertEqual(finding.title, "1 computed key of yours wasn't compared.")
+                self.assertEqual(finding.evidence, ["~/.config/hypr/bindings.lua:2"])
+                self.assertEqual(finding.fix, "Check what key line 2 of ~/.config/hypr/bindings.lua binds.")
+        [finding] = [finding for finding in self.found("\n".join(calls[:3])) if finding.level == "unknown"]
+        self.assertEqual(finding.title, "3 computed keys of yours weren't compared.")
+        self.assertEqual(finding.fix, "Check what keys lines 1, 2 and 3 of ~/.config/hypr/bindings.lua bind.")
 
     def test_what_may_not_be_a_description_isnt_shown_as_one(self):
         for call in (
             # The description left out, so the command is where it goes.
             f'o.bind("SUPER + M", "run {SECRET}")',
             f'o.bind_hold("SUPER + M", "run {SECRET}", "Off", "end {SECRET}")',
+            # Options where the command goes. A key this tool doesn't know counts as one too.
+            f'o.bind("SUPER + M", "run {SECRET}", {{ locked = true }})',
+            f'o.bind("SUPER + M", "run {SECRET}", {{ note = "launch = 1", nested = {{ launch = "x" }} }})',
+            f'o.bind("SUPER + M", "run {SECRET}", {{}})',
+            f'o.bind("SUPER + M", "run {SECRET}", locked = true)',
+            f'o.rebind("META + M", "run {SECRET}", {{ release = true }})',
+            f'o.bind_toggle("SUPER + M", "{SECRET}", {{ locked = true }})',
+            f'o.bind_hold("SUPER + M", "run {SECRET}", "Off", "end {SECRET}", {{ ignore_mods = true }})',
             # hl.bind takes its description from its options, not from a command that says description.
             f'hl.bind("SUPER + M", "Mine", "notify description=\'{SECRET}\'")',
         ):
             with self.subTest(call):
                 self.assertIn("without a description", self.clash(call).title)
 
+    def test_every_table_omarchy_takes_as_a_command_keeps_its_description(self):
+        for table in ('{ omarchy = "x" }', '{ menu = "x" }', '{ panel = "x" }', '{ panel_at = "right:1" }', '{ audio = "x" }',
+                      '{ brightness = "raise" }', '{ ipc = "a.b" }', '{ focus = "x", launch = "x" }', '{ launch = "x" }',
+                      '{\n  focus = true,\n  webapp="x",\n}', '{ tui = "x" }'):
+            with self.subTest(table):
+                self.assertIn('your "Mine" will clash', self.clash(f'o.bind("SUPER + M", "Mine", {table})').title)
+
     def test_a_quote_or_bracket_too_few_or_too_many_never_shows_a_command(self):
         calls = [
             *UNDESCRIBED,
             f'hl.bind("SUPER + M", hl.dsp.exec_cmd("run {SECRET}"), {{ description = "Mine" }})',
             f'o.bind("SUPER + M", "Mine", "/bin/{SECRET}", {{ release = true }})',
+            f'o.bind("SUPER + M", "run {SECRET}", {{ locked = true }})',
             f'o.bind("SUPER + M", "Mine", {{ launch = "run {SECRET}" }})',
             f'o.bind("SUPER + M", "Mine", "run $(cat x) {SECRET}; y)")',
             f'o.bind("SUPER + " .. n, "Mine", "run {SECRET}")',
@@ -719,7 +765,11 @@ class YourCommands(unittest.TestCase):
             for at in (index for index, char in enumerate(call) if char in "\"(){},"):
                 for broken in (call[:at] + call[at + 1:], call[:at] + '"' + call[at:], call[:at] + ")" + call[at:]):
                     for after in afters:
-                        self.found(broken + after)
+                        found = self.found(broken + after)
+                        # And the binding after it is never lost without a word.
+                        if "J" in after:
+                            self.assertTrue(any(finding.level == "unknown" or finding.title.startswith("SUPER + J: your")
+                                                for finding in found), broken + after)
 
     def test_a_string_may_go_on_to_the_next_line_the_ways_lua_lets_it(self):
         for text in ('"run \\\n it"', '"run \\z\n   it"', "[[run\nit]]"):

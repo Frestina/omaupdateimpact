@@ -102,11 +102,14 @@ HELPER = re.compile(r"(?<![\w.])(?:function\s+(o[.:][\w.:]*[Bb]ind\w*)|(o\.[\w.]
 LONG_STRING = re.compile(r"\[(=*)\[")
 # Where each call takes its commands, by their place among its arguments.
 COMMAND_ARGUMENTS = {
-    "hl.unbind": [], "hl.bind": [1], "o.bind": [2], "o.rebind": [2], "o.bind_toggle": [2], "o.bind_hold": [2, 4],
+    "hl.bind": [1], "o.bind": [2], "o.rebind": [2], "o.bind_toggle": [2], "o.bind_hold": [2, 4],
 }
+# What makes a table a command, in any release from v4.0.6 to v4.6.3: the keys command_from in
+# default/hypr/helpers.lua takes. focus isn't one, as it only changes what the others do.
+COMMAND_KEYS = {"omarchy", "menu", "panel", "panel_at", "audio", "brightness", "ipc", "launch", "webapp", "tui"}
+TABLE_KEY = re.compile(r"([A-Za-z_]\w*)\s*=(?!=)")
 # The escapes that let a Lua string go on to the next line, with every other one.
 STRING_ESCAPE = re.compile(r"\\(?:z\s*|.)", re.DOTALL)
-LUA_WORD = re.compile(r"\w+")
 DESCRIPTION = re.compile(r"\bdescription\s*=\s*([\"'])(.*?)\1")
 BIND_CALL = re.compile(rf"(?<![\w.])({'|'.join(re.escape(name) for name in BIND_CALLS)})\s*\(")
 # What lua_brackets stops at: a string's start, a bracket or a comma.
@@ -297,7 +300,7 @@ class Bind:
     source: str = ""
     keys: str = ""
     line: int = 0
-    # False when its call has no command where one goes, so what reads as a description could be the command.
+    # False when its call has no command where one goes, so what reads as its description could be the command.
     whole: bool = True
 
     def actions(self):
@@ -313,9 +316,7 @@ class Computed:
     expression: str
     source: str
     line: int = 0
-    # Whether the expression is only a key. One that isn't can hold a command, so one of yours is never shown.
-    is_key: bool = True
-    # The call holds the rest of the file, so nothing after it was read either.
+    # It holds the rest of the file, which couldn't be read, and not one key.
     rest: bool = False
 
 
@@ -518,7 +519,12 @@ def blank_comments(text):
     out, i = [], 0
     while i < len(text):
         if text[i : i + 2] == "--":
-            end = long_string_end(text, i + 2) or text.find("\n", i)
+            end = long_string_end(text, i + 2)
+            if end and left_open(text, i + 2, end):
+                # It hides the rest of the file, as a long string left open does, so it is left as one.
+                out.append(text[i + 2 :])
+                break
+            end = end or text.find("\n", i)
             if end < 0:
                 break
             out.append("\n" * text.count("\n", i, end))
@@ -600,37 +606,22 @@ def literal(arg):
     return None
 
 
-def broken_string(text, strings):
-    """Where the first string holding a bare line break starts, or None.
-
-    Lua has none, so a quote is missing there, and what is a string and what is
-    code after it can't be told apart.
-    """
-    for start, end in strings:
-        if text[start] in "\"'" and "\n" in text[start:end] and "\n" in STRING_ESCAPE.sub("", text[start:end]):
-            return start
-    return None
+def left_open(text, start, end):
+    """Whether the string from start to end has no end of its own. A short one with a bare line break in it hasn't."""
+    opened = LONG_STRING.match(text, start)
+    if opened:
+        return not text.endswith(f"]{opened.group(1)}]", opened.end(), end)
+    body = STRING_ESCAPE.sub("", text[start:end])
+    return "\n" in body or len(body) < 2 or body[-1] != body[0]
 
 
-def only_a_key(expression):
-    """Whether an expression reads as one Lua value. Two side by side, as after a missing quote, can be a call's other arguments."""
-    index, after_value = 0, False
-    while index < len(expression):
-        end = quoted_end(expression, index)
-        word = None if end else LUA_WORD.match(expression, index)
-        if end or word:
-            index = end or word.end()
-            if word and word.group() in ("and", "or", "not"):
-                after_value = False
-                continue
-            if after_value:
-                return False
-            after_value = True
-            continue
-        if not expression[index].isspace():
-            after_value = expression[index] in ")]}"
-        index += 1
-    return True
+def is_command(arg):
+    """Whether an argument can be the command of a binding. A table is only options without a key that makes it one."""
+    if not arg.startswith("{"):
+        # A key with no table around it is options with a brace missing.
+        return arg not in ("", "nil", "true", "false") and not TABLE_KEY.match(arg)
+    keys = (TABLE_KEY.match(entry) for entry in call_arguments(arg, 0) or [])
+    return any(key and key.group(1) in COMMAND_KEYS for key in keys)
 
 
 def table_description(options):
@@ -697,47 +688,50 @@ def parse_lua(text, parsed, source=""):
     """Collect the bind and unbind calls in one Lua file.
 
     A call the reader can't read in full holds the rest of the file, and is one
-    computed key: one that never closes, one with a quote missing in or before it,
-    or one past what the file may spend. The file spends each call's length, so a
-    call inside a call is paid for again.
+    computed key: one that never closes, or one past what the file may spend. The
+    file spends each call's length, so a call inside a call is paid for again. From
+    a string left open on, what is a string and what is a call can't be told apart,
+    so there the rest of the file is one too, whether or not a call shows in it.
     """
     text = blank_comments(text)
     brackets = lua_brackets(text)
     strings = brackets[2]
     starts = [start for start, _ in strings]
     breaks = [found.start() for found in re.finditer("\n", text)]
-    broken = broken_string(text, strings)
+    broken = next((start for start, end in strings if left_open(text, start, end)), None)
     left = len(text) + LUA_BUDGET
+
+    def line_of(index):
+        return bisect.bisect_left(breaks, index) + 1
+
     for match in BIND_CALL.finditer(text):
         at = bisect.bisect_right(starts, match.start()) - 1
         if at >= 0 and strings[at][1] > match.start():
             # A call's name in a string isn't a call.
             continue
         name, start = match.group(1), match.end() - 1
-        line = bisect.bisect_left(breaks, match.start()) + 1
         args = call_arguments(text, start, brackets)
         end = brackets[0].get(start, len(text))
         left -= end - start
-        misread = args is None or text[end] != ")" or (broken is not None and end > broken)
-        if misread or left < 0:
-            if broken is not None:
-                line = min(line, bisect.bisect_left(breaks, broken) + 1)
-            parsed.unread.append(Computed(tidy(text[match.start() :]), source, line, is_key=False, rest=True))
-            return
-        whole = all(len(args) > place and args[place] not in ("", "nil") for place in COMMAND_ARGUMENTS[name])
+        if broken is not None and end > broken:
+            broken = min(broken, match.start())
+            break
+        if args is None or text[end] != ")" or left < 0:
+            broken = match.start()
+            break
         keys = literal(args[0]) if args else None
         if keys is None:
             expression = tidy(args[0]) if args else ""
-            is_key = whole and only_a_key(args[0])
             # Turning a key off isn't the same call as binding it, whatever the expression.
             expression = f"hl.unbind({expression})" if name == "hl.unbind" else expression
-            parsed.unread.append(Computed(expression, source, line, is_key))
+            parsed.unread.append(Computed(expression, source, line_of(match.start())))
             continue
         if name in ("hl.unbind", "o.rebind"):
             unbind(parsed, keys, source)
         if name == "hl.unbind":
             continue
         args += [""] * (5 - len(args))
+        whole = all(is_command(args[place]) for place in COMMAND_ARGUMENTS[name])
         if name == "hl.bind":
             pairs = [(table_description(args[2]), args[1])]
         elif name == "o.bind_hold":
@@ -748,7 +742,9 @@ def parse_lua(text, parsed, source=""):
             command = command_text(command)
             if name == "o.bind_toggle":
                 command = "omarchy-toggle-" + command
-            parsed.add(normalize_keys(keys), Bind(description, command, source, keys, line, whole))
+            parsed.add(normalize_keys(keys), Bind(description, command, source, keys, line_of(match.start()), whole))
+    if broken is not None:
+        parsed.unread.append(Computed(tidy(text[broken:]), source, line_of(broken), rest=True))
 
 
 def parse_helpers(text, parsed, source):
@@ -838,10 +834,10 @@ def line_evidence(found):
     return [f"{source}:{line}" for source, line in sorted({(one.source, one.line) for one in found})]
 
 
-def your_lines(binds):
-    """Where these binds of yours are, for a fix: "line 12 of ~/.config/hypr/bindings.lua"."""
+def your_lines(found):
+    """Where these binds or computed keys of yours are, for a fix: "line 12 of ~/.config/hypr/bindings.lua"."""
     files = {}
-    for source, line in sorted({(bind.source, bind.line) for bind in binds}):
+    for source, line in sorted({(one.source, one.line) for one in found}):
         files.setdefault(source, []).append(line)
     return " and ".join(f"{on_lines(lines)} of {source}" for source, lines in files.items())
 
@@ -917,11 +913,11 @@ def shortened(expression):
     return expression if len(expression) <= LONGEST_SHOWN else expression[:LONGEST_SHOWN] + "…"
 
 
-def computed_key(expression, yours=False):
-    """How a title names a computed key. A bare name is a variable, or "key" reads as a word. See 051."""
+def computed_key(expression):
+    """How a title names a computed key of the defaults. A bare name is a variable, or "key" reads as a word. See 051."""
     if NAME.fullmatch(expression):
-        return f"{'Your key' if yours else 'The key'} in the variable {expression}"
-    return f"{'Your computed key' if yours else 'The computed key'} {shortened(expression)}"
+        return f"The key in the variable {expression}"
+    return f"The computed key {shortened(expression)}"
 
 
 def where(*groups):
@@ -937,10 +933,6 @@ def compare_computed(current, target, user):
     before = Counter(computed.expression for computed in current.unread)
     after = Counter(computed.expression for computed in target.unread)
     defaults = where(current.unread, target.unread)
-    yours, unread = {}, [computed for computed in user.unread if not computed.is_key]
-    for computed in user.unread:
-        if computed.is_key:
-            yours.setdefault(computed.expression, []).append(computed)
     findings = []
     for expression in sorted(set(before) | set(after)):
         if before[expression] != after[expression]:
@@ -952,27 +944,27 @@ def compare_computed(current, target, user):
                 detail="It could land on one of your keys.",
                 partial=True,
             ))
-    for expression in sorted(yours):
+    # Yours are never quoted, as an expression can hold the command. The fix has the lines, as the text report shows no evidence.
+    yours = [computed for computed in user.unread if not computed.rest]
+    if yours:
+        one = len(yours) == 1
         findings.append(Finding(
             "bindings",
             UNKNOWN,
-            f"{computed_key(expression, yours=True)} wasn't compared.",
-            line_evidence(yours[expression]),
-            detail="It could clash with a default.",
+            f"{counted(len(yours), 'computed key')} of yours {'was' if one else 'were'}n't compared.",
+            line_evidence(yours),
+            detail=f"{'It' if one else 'One'} could clash with a default.",
+            fix=f"Check what {'key' if one else 'keys'} {your_lines(yours)} {'binds' if one else 'bind'}.",
             partial=True,
         ))
-    if unread:
-        one = len(unread) == 1
-        detail = f"{'It' if one else 'They'} could clash with a default."
-        if any(computed.rest for computed in unread):
-            detail += f" Nothing after {'it' if one else 'the last one'} was read, as a quote or a bracket may be missing."
+    for rest in (computed for computed in user.unread if computed.rest):
         findings.append(Finding(
             "bindings",
             UNKNOWN,
-            f"{counted(len(unread), 'binding call')} of yours couldn't be read in full, so {'it' if one else 'they'} "
-            f"{'was' if one else 'were'}n't compared.",
-            line_evidence(unread),
-            detail=detail,
+            f"Part of {rest.source} couldn't be read, so any binding there wasn't compared.",
+            line_evidence([rest]),
+            detail="It could clash with a default.",
+            fix=f"Look for a missing quote or bracket from {your_lines([rest])} on, and run this again.",
             partial=True,
         ))
     same = before & after

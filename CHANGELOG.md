@@ -6,14 +6,17 @@
   no description by its whole command, so a password or a token in it went on to the
   report, the prediction in the cache, the line `--ack` writes, and the prompt of
   "Copy for agent". It is now "your binding without a description". A call of yours
-  with a quote or a bracket missing was quoted too, and is now named by its line.
+  with a quote or a bracket missing, and a computed key of yours, were quoted too, and
+  are now named by their line.
+- A quote, a `[[` or a `--[[` left open before a binding is a limit, exit 3. It hid
+  every binding after it, and the check could say nothing needs attention.
 - If you marked such a clash reviewed, it asks for review again, once. The line
   `--ack` wrote for it can still hold the command. It is in
   `~/.config/omaupdateimpact/reviewed`, for you to delete.
 - The prediction kept for `--after` no longer holds the report, only what `--after`
   needs from it. The next check takes the report out of one that 0.3.14 kept.
-- A clash's fix and evidence name the line of your binding, and the evidence of a
-  computed key of yours names its line.
+- The fix and the evidence of a clash, of a computed key of yours, and of a part of
+  your bindings that couldn't be read name the line.
 
 ## 0.3.14 (2026-12-27)
 
