@@ -50,10 +50,10 @@
       "title": "SUPER + M: your \"Music\" will clash with the new default \"Minimize window\".",
       "evidence": [
         "default/hypr/bindings.lua",
-        "~/.config/hypr/bindings.lua"
+        "~/.config/hypr/bindings.lua:1"
       ],
       "detail": "Both will fire.",
-      "fix": "Add hl.unbind(\"SUPER + M\") above your binding, or choose another key.",
+      "fix": "Add hl.unbind(\"SUPER + M\") above your binding on line 1 of ~/.config/hypr/bindings.lua, or choose another key.",
       "partial": false,
       "reason": null,
       "reviewed": false

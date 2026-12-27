@@ -100,6 +100,14 @@ BIND_CALLS = ["o.bind_toggle", "o.bind_hold", "o.rebind", "o.bind", "hl.bind", "
 HELPERS_READ = {"o.bind_toggle", "o.bind_hold", "o.rebind", "o.bind", "o.preinstalled_bindings_enabled"}
 HELPER = re.compile(r"(?<![\w.])(?:function\s+(o[.:][\w.:]*[Bb]ind\w*)|(o\.[\w.]*[Bb]ind\w*)\s*=\s*[A-Za-z_])")
 LONG_STRING = re.compile(r"\[(=*)\[")
+# Where each call takes its commands, by their place among its arguments.
+COMMAND_ARGUMENTS = {
+    "hl.unbind": [], "hl.bind": [1], "o.bind": [2], "o.rebind": [2], "o.bind_toggle": [2], "o.bind_hold": [2, 4],
+}
+# The escapes that let a Lua string go on to the next line, with every other one.
+STRING_ESCAPE = re.compile(r"\\(?:z\s*|.)", re.DOTALL)
+LUA_WORD = re.compile(r"\w+")
+DESCRIPTION = re.compile(r"\bdescription\s*=\s*([\"'])(.*?)\1")
 BIND_CALL = re.compile(rf"(?<![\w.])({'|'.join(re.escape(name) for name in BIND_CALLS)})\s*\(")
 # What lua_brackets stops at: a string's start, a bracket or a comma.
 LUA_TOKEN = re.compile(r"[\"'\[\](){},]")
@@ -288,6 +296,9 @@ class Bind:
     command: str
     source: str = ""
     keys: str = ""
+    line: int = 0
+    # False when its call has no command where one goes, so what reads as a description could be the command.
+    whole: bool = True
 
     def actions(self):
         """What this bind does: its command, and its description if it has one. Two binds share one when they do the same."""
@@ -301,6 +312,11 @@ class Bind:
 class Computed:
     expression: str
     source: str
+    line: int = 0
+    # Whether the expression is only a key. One that isn't can hold a command, so one of yours is never shown.
+    is_key: bool = True
+    # The call holds the rest of the file, so nothing after it was read either.
+    rest: bool = False
 
 
 @dataclass
@@ -498,13 +514,14 @@ class Redirect(Word):
 
 
 def blank_comments(text):
-    """Remove Lua comments, leaving strings alone."""
+    """Remove Lua comments, leaving strings and line numbers alone."""
     out, i = [], 0
     while i < len(text):
         if text[i : i + 2] == "--":
             end = long_string_end(text, i + 2) or text.find("\n", i)
             if end < 0:
                 break
+            out.append("\n" * text.count("\n", i, end))
             i = end
             continue
         end = quoted_end(text, i) or i + 1
@@ -583,6 +600,50 @@ def literal(arg):
     return None
 
 
+def broken_string(text, strings):
+    """Where the first string holding a bare line break starts, or None.
+
+    Lua has none, so a quote is missing there, and what is a string and what is
+    code after it can't be told apart.
+    """
+    for start, end in strings:
+        if text[start] in "\"'" and "\n" in text[start:end] and "\n" in STRING_ESCAPE.sub("", text[start:end]):
+            return start
+    return None
+
+
+def only_a_key(expression):
+    """Whether an expression reads as one Lua value. Two side by side, as after a missing quote, can be a call's other arguments."""
+    index, after_value = 0, False
+    while index < len(expression):
+        end = quoted_end(expression, index)
+        word = None if end else LUA_WORD.match(expression, index)
+        if end or word:
+            index = end or word.end()
+            if word and word.group() in ("and", "or", "not"):
+                after_value = False
+                continue
+            if after_value:
+                return False
+            after_value = True
+            continue
+        if not expression[index].isspace():
+            after_value = expression[index] in ")]}"
+        index += 1
+    return True
+
+
+def table_description(options):
+    """The description in hl.bind's options, or "". One inside a string is part of that string."""
+    strings = lua_brackets(options)[2]
+    starts = [start for start, _ in strings]
+    for found in DESCRIPTION.finditer(options):
+        at = bisect.bisect_right(starts, found.start()) - 1
+        if at < 0 or strings[at][1] <= found.start():
+            return found.group(2)
+    return ""
+
+
 def tidy(expression):
     """A Lua expression with its spacing evened out, so a reformat doesn't read as a change."""
     out, code, i = [], [], 0
@@ -636,13 +697,16 @@ def parse_lua(text, parsed, source=""):
     """Collect the bind and unbind calls in one Lua file.
 
     A call the reader can't read in full holds the rest of the file, and is one
-    computed key: one that never closes, or one past what the file may spend. The
-    file spends each call's length, so a call inside a call is paid for again.
+    computed key: one that never closes, one with a quote missing in or before it,
+    or one past what the file may spend. The file spends each call's length, so a
+    call inside a call is paid for again.
     """
     text = blank_comments(text)
     brackets = lua_brackets(text)
     strings = brackets[2]
     starts = [start for start, _ in strings]
+    breaks = [found.start() for found in re.finditer("\n", text)]
+    broken = broken_string(text, strings)
     left = len(text) + LUA_BUDGET
     for match in BIND_CALL.finditer(text):
         at = bisect.bisect_right(starts, match.start()) - 1
@@ -650,16 +714,24 @@ def parse_lua(text, parsed, source=""):
             # A call's name in a string isn't a call.
             continue
         name, start = match.group(1), match.end() - 1
+        line = bisect.bisect_left(breaks, match.start()) + 1
         args = call_arguments(text, start, brackets)
-        left -= len(text) - start if args is None else brackets[0][start] - start
-        if args is None or left < 0:
-            parsed.unread.append(Computed(tidy(text[match.start() :]), source))
+        end = brackets[0].get(start, len(text))
+        left -= end - start
+        misread = args is None or text[end] != ")" or (broken is not None and end > broken)
+        if misread or left < 0:
+            if broken is not None:
+                line = min(line, bisect.bisect_left(breaks, broken) + 1)
+            parsed.unread.append(Computed(tidy(text[match.start() :]), source, line, is_key=False, rest=True))
             return
+        whole = all(len(args) > place and args[place] not in ("", "nil") for place in COMMAND_ARGUMENTS[name])
         keys = literal(args[0]) if args else None
         if keys is None:
             expression = tidy(args[0]) if args else ""
+            is_key = whole and only_a_key(args[0])
             # Turning a key off isn't the same call as binding it, whatever the expression.
-            parsed.unread.append(Computed(f"hl.unbind({expression})" if name == "hl.unbind" else expression, source))
+            expression = f"hl.unbind({expression})" if name == "hl.unbind" else expression
+            parsed.unread.append(Computed(expression, source, line, is_key))
             continue
         if name in ("hl.unbind", "o.rebind"):
             unbind(parsed, keys, source)
@@ -667,8 +739,7 @@ def parse_lua(text, parsed, source=""):
             continue
         args += [""] * (5 - len(args))
         if name == "hl.bind":
-            found = re.search(r"description\s*=\s*([\"'])(.*?)\1", args[2])
-            pairs = [(found.group(2) if found else "", args[1])]
+            pairs = [(table_description(args[2]), args[1])]
         elif name == "o.bind_hold":
             pairs = [(literal(args[1]) or "", args[2]), (literal(args[3]) or "", args[4])]
         else:
@@ -677,7 +748,7 @@ def parse_lua(text, parsed, source=""):
             command = command_text(command)
             if name == "o.bind_toggle":
                 command = "omarchy-toggle-" + command
-            parsed.add(normalize_keys(keys), Bind(description, command, source, keys))
+            parsed.add(normalize_keys(keys), Bind(description, command, source, keys, line, whole))
 
 
 def parse_helpers(text, parsed, source):
@@ -750,6 +821,29 @@ def unreadable_bindings(shown, reason):
 
 def label(binds):
     return " / ".join(dict.fromkeys(bind.description or bind.command for bind in binds))
+
+
+def your_label(binds):
+    """What a title calls your binds on one key. Never their commands, which can hold a password."""
+    described = [bind for bind in binds if bind.description and bind.whole]
+    left = len(binds) - len(described)
+    names = [f'your "{label(described)}"'] if described else []
+    if left:
+        names.append("your binding without a description" if left == 1 else f"your {left} bindings without a description")
+    return " and ".join(names)
+
+
+def line_evidence(found):
+    """The file and line of each of these binds or computed keys of yours."""
+    return [f"{source}:{line}" for source, line in sorted({(one.source, one.line) for one in found})]
+
+
+def your_lines(binds):
+    """Where these binds of yours are, for a fix: "line 12 of ~/.config/hypr/bindings.lua"."""
+    files = {}
+    for source, line in sorted({(bind.source, bind.line) for bind in binds}):
+        files.setdefault(source, []).append(line)
+    return " and ".join(f"{on_lines(lines)} of {source}" for source, lines in files.items())
 
 
 def sources(*groups):
@@ -842,7 +936,11 @@ def where(*groups):
 def compare_computed(current, target, user):
     before = Counter(computed.expression for computed in current.unread)
     after = Counter(computed.expression for computed in target.unread)
-    defaults, yours = where(current.unread, target.unread), where(user.unread)
+    defaults = where(current.unread, target.unread)
+    yours, unread = {}, [computed for computed in user.unread if not computed.is_key]
+    for computed in user.unread:
+        if computed.is_key:
+            yours.setdefault(computed.expression, []).append(computed)
     findings = []
     for expression in sorted(set(before) | set(after)):
         if before[expression] != after[expression]:
@@ -859,8 +957,22 @@ def compare_computed(current, target, user):
             "bindings",
             UNKNOWN,
             f"{computed_key(expression, yours=True)} wasn't compared.",
-            sorted(yours[expression]),
+            line_evidence(yours[expression]),
             detail="It could clash with a default.",
+            partial=True,
+        ))
+    if unread:
+        one = len(unread) == 1
+        detail = f"{'It' if one else 'They'} could clash with a default."
+        if any(computed.rest for computed in unread):
+            detail += f" Nothing after {'it' if one else 'the last one'} was read, as a quote or a bracket may be missing."
+        findings.append(Finding(
+            "bindings",
+            UNKNOWN,
+            f"{counted(len(unread), 'binding call')} of yours couldn't be read in full, so {'it' if one else 'they'} "
+            f"{'was' if one else 'were'}n't compared.",
+            line_evidence(unread),
+            detail=detail,
             partial=True,
         ))
     same = before & after
@@ -907,11 +1019,12 @@ def compare_bindings(current, target, user):
         findings.append(Finding(
             "bindings",
             ATTENTION,
-            f'{chord}: your "{label(mine)}" will clash with the new default "{label(tgt[chord])}".',
-            sources(mine, tgt[chord]),
+            f'{chord}: {your_label(mine)} will clash with the new default "{label(tgt[chord])}".',
+            [*sources(tgt[chord]), *line_evidence(mine)],
             detail="Both will fire.",
             # Below your binding it would turn that off as well.
-            fix=f"Add {unbind_calls(tgt[chord])} above your binding, or choose another key.",
+            fix=f"Add {unbind_calls(tgt[chord])} above your binding{'' if len(mine) == 1 else 's'} on {your_lines(mine)}, "
+            "or choose another key.",
             about=keys(chord),
         ))
 
@@ -945,7 +1058,7 @@ def compare_bindings(current, target, user):
                 "bindings",
                 NOTE,
                 f'{chord}: yours replaces "{label(tgt[chord])}" now',
-                sources(user.binds[chord], tgt[chord]),
+                [*sources(tgt[chord]), *line_evidence(user.binds[chord])],
                 detail=f'It replaced "{label(cur[chord])}".',
                 group="Your bindings",
                 about=keys(chord),
@@ -3720,6 +3833,8 @@ def check(options, held):
     options.home = options.home or Path.home()
     # omarchy-version only knows this machine, so it can't speak for a tree given by hand.
     own_tree = options.root is None
+    if own_tree and options.target is None:
+        drop_reports(cache_folder(options.home))
     options.root = options.root or Path(os.environ.get("OMARCHY_PATH") or INSTALLED)
     check_tree(options.root, "installed")
     version = ask("omarchy-version")
@@ -3860,38 +3975,115 @@ def predicted_removals(findings):
     return removals
 
 
+def unread_removals(findings):
+    """The migrations whose removals a report couldn't read, as its packages limits name them first."""
+    return sorted({
+        finding["evidence"][0] for finding in findings
+        if finding["check"] == "packages" and finding["level"] == UNKNOWN and finding["evidence"]
+        and finding["evidence"][0].startswith("migrations/")
+    })
+
+
+def edited_by(findings):
+    """For each file of yours a report's edits findings name, the migrations that looked like they would edit it."""
+    found = {}
+    for finding in findings:
+        if finding["check"] == "edits":
+            migrations = {evidence.partition(":")[0] for evidence in finding["evidence"] if evidence.startswith("migrations/")}
+            for evidence in finding["evidence"]:
+                found.setdefault(evidence, set()).update(migrations)
+    return {evidence: sorted(migrations) for evidence, migrations in found.items()}
+
+
+def without_report(prediction):
+    """A prediction 0.3.14 kept, with its report, as this version keeps one. What --after needs of the report stays."""
+    found = prediction["report"].get("findings")
+    findings = [
+        {**finding, "evidence": [str(evidence) for evidence in finding["evidence"]]}
+        for finding in (found if isinstance(found, list) else [])
+        if isinstance(finding, dict) and {"check", "level"} <= finding.keys() and isinstance(finding.get("evidence"), list)
+    ]
+    migrations = edited_by(findings)
+    kept = {key: value for key, value in prediction.items() if key != "report"}
+    kept["unreadRemovals"] = unread_removals(findings)
+    kept["files"] = {
+        shown: {"was": was, "migrations": migrations.get(shown, [])} for shown, was in prediction["files"].items()
+    }
+    return kept
+
+
+def write_prediction(folder, prediction):
+    """Write a prediction whole, then move it into place."""
+    out = None
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=folder, delete=False, encoding="utf-8") as out:
+            json.dump(prediction, out, indent=1)
+        os.replace(out.name, folder / PREDICTION)
+    except BaseException:
+        if out is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(out.name)
+        raise
+
+
+def holds_report(path):
+    try:
+        return "report" in json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def drop_reports(cache):
+    """Write each prediction that 0.3.14 kept with its report again without it, as a report can quote your commands.
+
+    One that can't be read is left alone. One in a release another run is using waits
+    for the next run, so a prediction that run keeps is never replaced by an older one.
+    """
+    for tag in kept_predictions(cache):
+        folder = cache / tag
+        if not holds_report(folder / PREDICTION):
+            continue
+        try:
+            with locked(folder, fcntl.LOCK_EX | fcntl.LOCK_NB):
+                if holds_report(folder / PREDICTION):
+                    write_prediction(folder, read_prediction(folder / PREDICTION)[0])
+        except (BlockingIOError, NoPrediction):
+            continue
+        except OSError as error:
+            print(f"Couldn't take the report out of {folder / PREDICTION}: {error}", file=sys.stderr)
+
+
 def keep_prediction(found, home, target, packages):
     """Keep what this run predicted, for --after. Its output and exit code stay what they are, whatever happens here."""
-    out = None
     try:
         home = home.absolute()
         already_run = migrations_run(home)
         files = edited_files(found["findings"])
+        findings = [finding.data() for finding in found["findings"]]
+        migrations = edited_by(findings)
         dependencies = pacman_list("-Qdq") if packages is not None else None
         prediction = {
             "made": now().isoformat(),
             "tool": __version__,
             "installed": found["installed"],
             "target": found["target"]["name"],
-            "report": json.loads(json.dumps(found, default=Finding.data)),
             "pendingMigrations": sorted(
                 path.name for path in (target / "migrations").glob("*.sh") if path.name not in already_run
             ),
+            "unreadRemovals": unread_removals(findings),
             "removals": predicted_removals(found["findings"]),
             "packages": None if packages is None else sorted(packages),
             "dependencies": None if dependencies is None else sorted(dependencies),
             "files": {
-                shown: fingerprint(yours(shown, home)) if index < MOST_KEPT_FILES else "unread"
+                shown: {
+                    "was": fingerprint(yours(shown, home)) if index < MOST_KEPT_FILES else "unread",
+                    "migrations": migrations[shown],
+                }
                 for index, shown in enumerate(files)
             },
         }
-        with tempfile.NamedTemporaryFile("w", dir=target, delete=False, encoding="utf-8") as out:
-            json.dump(prediction, out, indent=1)
-        os.replace(out.name, target / PREDICTION)
+        write_prediction(target, prediction)
     except Exception as error:  # noqa: BLE001
-        if out is not None:
-            with contextlib.suppress(OSError):
-                os.unlink(out.name)
         print(f"Couldn't keep the prediction for --after: {' '.join(str(error).split())}", file=sys.stderr)
 
 
@@ -3931,13 +4123,14 @@ def made(cache, version):
 
 
 def read_prediction(path):
-    """A kept prediction, with the shape --after needs. Anything else is NoPrediction."""
+    """A kept prediction, with the shape --after needs, whether or not it holds a report. Anything else is NoPrediction."""
     shapes = {
-        "made": str, "tool": str, "installed": str, "target": str, "report": dict, "pendingMigrations": list,
-        "removals": list, "packages": (list, type(None)), "dependencies": (list, type(None)), "files": dict,
+        "made": str, "tool": str, "installed": str, "target": str, "pendingMigrations": list, "removals": list,
+        "packages": (list, type(None)), "dependencies": (list, type(None)), "files": dict,
     }
     try:
         prediction = json.loads(path.read_text(encoding="utf-8"))
+        shapes["report" if "report" in prediction else "unreadRemovals"] = dict if "report" in prediction else list
         when = datetime.datetime.fromisoformat(prediction["made"])
         if when.tzinfo is None or any(not isinstance(prediction[key], shape) for key, shape in shapes.items()):
             raise TypeError("it isn't one this version of omaupdateimpact keeps")
@@ -3945,6 +4138,11 @@ def read_prediction(path):
             if not (isinstance(removal["package"], str) and isinstance(removal["will"], bool)
                     and isinstance(removal["migration"], str)):
                 raise TypeError("a removal in it isn't one this version keeps")
+        if "report" in prediction:
+            prediction = without_report(prediction)
+        for file in prediction["files"].values():
+            if not (isinstance(file["was"], str) and isinstance(file["migrations"], list)):
+                raise TypeError("a file in it isn't one this version keeps")
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise NoPrediction(f"the prediction in {path} can't be read: {error}") from None
     return prediction, when
@@ -4062,15 +4260,6 @@ def removal_lines(log, since):
     return lines
 
 
-def unread_migrations(report):
-    """The migrations whose removals the report couldn't read, as their packages limits name them first."""
-    return {
-        finding["evidence"][0] for finding in report.get("findings", [])
-        if isinstance(finding, dict) and finding.get("check") == "packages" and finding.get("level") == UNKNOWN
-        and finding.get("evidence") and str(finding["evidence"][0]).startswith("migrations/")
-    }
-
-
 def bug(what):
     return f"{what} This looks like a bug in omaupdateimpact. Report it with the evidence."
 
@@ -4134,7 +4323,7 @@ def after_packages(prediction, when, already_run, installed, checked):
             items=as_dependencies,
             group="Removed as dependencies",
         ))
-    unread = sorted(migration for migration in unread_migrations(prediction["report"]) if ran(migration))
+    unread = [migration for migration in prediction["unreadRemovals"] if ran(migration)]
     for package in missed:
         if package in dependencies:
             continue
@@ -4166,13 +4355,8 @@ def after_packages(prediction, when, already_run, installed, checked):
 def after_edits(prediction, home):
     """Each file of yours an edit note named: changed, unchanged or removed. A folder is still there or removed."""
     findings, unknown, compared = [], [], 0
-    report = prediction["report"].get("findings", [])
-    for shown, kept in prediction["files"].items():
-        migrations = sorted({
-            str(evidence).partition(":")[0] for finding in report
-            if isinstance(finding, dict) and finding.get("check") == "edits" and shown in finding.get("evidence", [])
-            for evidence in finding["evidence"] if str(evidence).startswith("migrations/")
-        })
+    for shown, file in prediction["files"].items():
+        kept, migrations = file["was"], file["migrations"]
         detail = f"{listed(migrations)} looked like {'it' if len(migrations) == 1 else 'they'} would edit it." if migrations else ""
         if kept == "unread":
             unknown.append(Finding(

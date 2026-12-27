@@ -79,7 +79,7 @@ when.
 | 057 | [Check the prediction after the update](057-check-the-prediction.md) | 056 | done |
 | 058 | [Find the newest release when the rate limit is used up](058-check-past-the-rate-limit.md) | 057 | done |
 | 059 | [Fit a narrow terminal](059-fit-a-narrow-terminal.md) | 058 | done |
-| 061 | [Never quote your commands](061-never-quote-your-commands.md) | 060 | todo |
+| 061 | [Never quote your commands](061-never-quote-your-commands.md) | 060 | done |
 
 ### M4 Plugin: on the desktop and in the marketplace
 

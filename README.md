@@ -16,10 +16,12 @@ deleted commands, 1 plugin linted.
 Needs attention. Seen one, and it's fine? Run this again with --ack and its id.
   - ALT + ALT_R: your "Scratchpad" will clash with the new default "Start dictation
     (push-to-talk) / Stop dictation (push-to-talk)". Both will fire. [3344d3a]
-    Fix: Add hl.unbind("ALT + Alt_R") above your binding, or choose another key.
+    Fix: Add hl.unbind("ALT + Alt_R") above your binding on line 3 of
+         ~/.config/hypr/bindings.lua, or choose another key.
   - SUPER + M: your "Music" will clash with the new default "Minimize window to the
     dock". Both will fire. [a9f00c7]
-    Fix: Add hl.unbind("SUPER + M") above your binding, or choose another key.
+    Fix: Add hl.unbind("SUPER + M") above your binding on line 2 of
+         ~/.config/hypr/bindings.lua, or choose another key.
   - SUPER + CTRL + T: you turned off "Activity" here, but it moves to SUPER + SHIFT + T,
     so it comes back. [372d010]
     Fix: Add hl.unbind("SUPER + SHIFT + T") too.
@@ -227,9 +229,12 @@ update did, so a wrong one is found rather than trusted.
 Each check that compares this machine with an update keeps what it predicted in the
 release's cache folder, as `.omaupdateimpact-prediction.json`. The last check before
 the update is the one that counts. A check with `--root` or `--target` keeps none,
-and nor does one of a release older than what's installed. The prediction holds the
-report, the pending migrations, the installed packages, and a SHA-256 of each file
-an edit note named. It stays in the cache and leaves only with its release.
+and nor does one of a release older than what's installed. The prediction holds
+what `--after` needs: the pending migrations and those it couldn't read, the
+removals it predicted, the names of the installed packages, and a SHA-256 of each
+file an edit note named, with the migrations that named it. It doesn't hold the
+report. 0.3.14 kept that too, and the next check takes it out. The prediction stays
+in the cache and leaves only with its release.
 
 `--after` reads the prediction for the installed version. It downloads nothing and
 asks the network nothing. It checks:
@@ -306,8 +311,9 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
 - Bindings are read as text, so a computed key can't be compared. In the defaults
   it is a note while its expression stays the same in both versions, even if a
   loop's range changes. If the expression changes, or the key is in your own
-  bindings, it is reported as a limit. A binding or an unbind inside an `if` counts
-  as always on.
+  bindings, it is reported as a limit. So is a binding of yours with a quote or a
+  bracket missing, and nothing after it is read. A binding or an unbind inside an
+  `if` counts as always on.
 - Migrations are read as text. A removal it can't name, such as `"$package"`, a
   list filled from `$(...)` or `mapfile`, or one in a string for `bash -c` or
   `eval`, is reported as a limit, and you check that migration by hand. A list the
@@ -360,6 +366,9 @@ With `--json`, every exit code comes with a document. See [docs/json.md](docs/js
 
 It reads your config, so here is what it does with it.
 
+- **It never quotes what your bindings run,** as a command can hold a password. A
+  binding is named by its description, or as "your binding without a description",
+  with its line. A description is shown as you wrote it.
 - **It changes nothing.** The only thing it writes is its cache, the prediction for
   `--after` included. `--ack`, and "Mark
   reviewed" in the panel, add a line to `~/.config/omaupdateimpact/reviewed`.

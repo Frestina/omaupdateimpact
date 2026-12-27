@@ -84,12 +84,12 @@ A binding with a description, and a computed key in a call that can be read, did
 
 ## Done when
 
-- [ ] No command from a binding of yours is in the report, `--json`, the prediction,
+- [x] No command from a binding of yours is in the report, `--json`, the prediction,
       the reviewed file or the agent's prompt, for every call listed in Scope.
-- [ ] The fix and the evidence name the line of the binding.
-- [ ] The prediction holds no report, and one that 0.3.14 kept is rewritten without
+- [x] The fix and the evidence name the line of the binding.
+- [x] The prediction holds no report, and one that 0.3.14 kept is rewritten without
       it.
-- [ ] `--after` works from both shapes, and writes nothing.
-- [ ] Each new test fails without its fix.
-- [ ] The spec, the README, `docs/json.md` and the changelog say what changed.
-- [ ] `tests/run` passes.
+- [x] `--after` works from both shapes, and writes nothing.
+- [x] Each new test fails without its fix.
+- [x] The spec, the README, `docs/json.md` and the changelog say what changed.
+- [x] `tests/run` passes.

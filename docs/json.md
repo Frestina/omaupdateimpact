@@ -128,6 +128,10 @@ is about. Otherwise it is `null`, and so it is when the notes couldn't be fetche
 | `reference` | Where it was made, such as `#14426` or `omacom/omarchy-iso#310`. |
 | `evidence` | The line in the notes, such as `.omaupdateimpact-notes.md:328`. |
 
+No finding quotes the command of a binding of yours, as it can hold a password. One
+without a description is "your binding without a description", and `evidence` has its
+line.
+
 Evidence in your home starts with `~`, and a line is `path:line`. Other paths are
 inside an Omarchy tree, such as `migrations/1700000001.sh`. The notes are kept in the
 release's tree, as `.omaupdateimpact-notes.md`. A name that isn't
@@ -188,10 +192,10 @@ This report is from small fictional trees:
       "title": "SUPER + M: your \"Music\" will clash with the new default \"Minimize window\".",
       "evidence": [
         "default/hypr/bindings.lua",
-        "~/.config/hypr/bindings.lua"
+        "~/.config/hypr/bindings.lua:1"
       ],
       "detail": "Both will fire.",
-      "fix": "Add hl.unbind(\"SUPER + M\") above your binding, or choose another key.",
+      "fix": "Add hl.unbind(\"SUPER + M\") above your binding on line 1 of ~/.config/hypr/bindings.lua, or choose another key.",
       "partial": false,
       "reason": null,
       "reviewed": false

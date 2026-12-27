@@ -372,8 +372,9 @@ Reading the defaults costs no more than their size, as a release can be crafted:
   Omarchy's largest, in v4.5.0, is 22 KiB. With no other file, there are no
   readable default bindings.
 - A call the reader can't read in full is a computed key that holds the rest of
-  the file, by the rules in [Exit codes](#exit-codes): one that never closes,
-  which Lua wouldn't load, or one past what the file may spend. Each call spends
+  the file, by the rules in [Exit codes](#exit-codes): one that never closes or has
+  a quote missing in or before it, which Lua wouldn't load, or one past what the
+  file may spend. A string with a bare line break in it shows a missing quote. Each call spends
   its length, so a call inside a call is paid for again. A file may spend its own
   length and 256 KiB more. Omarchy's calls are never inside each other, so they
   spend less than the file. A computed key's title shows the first 80 characters
@@ -382,6 +383,18 @@ Reading the defaults costs no more than their size, as a release can be crafted:
   `key`, and the title says "The key in the variable key isn't the same in both
   versions".
 - A call's name inside a string isn't a call.
+
+In your own bindings, a call can also give its command away where a key or a
+description goes, so what is shown is checked first:
+
+- A computed key's expression is shown only when it reads as one Lua value, and its
+  call has a command of its own. `o.bind(table.unpack({...}))` hasn't, so its one
+  argument can hold the command. Otherwise the call is one that can't be read in
+  full, and is named by its line.
+- A description is shown only when its call has every command it takes. In
+  `o.bind("SUPER + M", "run it")` the description was left out, so what is in its
+  place is the command.
+- `hl.bind`'s description is read from its options, and not from inside a string.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
 v0.56.2): `CTRL` and `CONTROL`, `ALT` and `MOD1`, `SUPER`, `WIN`, `LOGO`, `MOD4` and
@@ -888,8 +901,9 @@ It holds:
 
 It doesn't hold the report, only what `--after` needs from it, as a report names
 things in your files. 0.3.14 kept the whole report. A run on this machine that finds
-such a prediction writes it again without the report. `--after` writes nothing, and
-reads both.
+such a prediction writes it again without the report, whatever that run then finds.
+One that another run is using waits for the next run, so a newer prediction is never
+replaced by an older one. `--after` writes nothing, and reads both.
 
 It stays in the tool's own cache, on this machine, like everything else there. A
 prune that removes the release removes its prediction with it.

@@ -264,7 +264,8 @@ class Report(RealCommand):
         self.assertEqual(self.result.stdout.splitlines()[-1], "These checks ran in part: packages.")
 
     def test_a_typical_report_fits_on_one_screen(self):
-        self.assertLessEqual(len(self.result.stdout.splitlines()), 40)
+        # 40 lines until 061, when each of its two clashes got a second line for the binding's own.
+        self.assertLessEqual(len(self.result.stdout.splitlines()), 42)
         self.assertIn("Worth knowing: 12 notes. Add --all to see them.", self.result.stdout)
         self.assertNotIn("Calculator: SUPER + CTRL + Q -> SUPER + SHIFT + Q", self.result.stdout)
 
@@ -359,7 +360,8 @@ class Report(RealCommand):
     def test_a_new_default_on_your_key_is_a_clash(self):
         self.assertIn(
             'SUPER + M: your "Music" will clash with the new default "Minimize window to the dock". Both will fire. '
-            'Fix: Add hl.unbind("SUPER + M") above your binding, or choose another key.',
+            'Fix: Add hl.unbind("SUPER + M") above your binding on line 2 of ~/.config/hypr/bindings.lua, '
+            "or choose another key.",
             self.attention(),
         )
 

@@ -54,6 +54,13 @@ Paths already ruled out are not here; they are under
 
 ## Limits to keep watching
 
+- **A quote missing before any binding hides the ones after it.** With
+  `local x = "abc` in `~/.config/hypr/bindings.lua`, every call after it reads as part
+  of a string, so none is compared and nothing says so. A quote missing in a call, or
+  one that leaves a later call readable, is `unknown` since 061. Lua wouldn't load the
+  file, so Hyprland already shows an error. It still breaks "a check that didn't run is
+  never shown as clear". `broken_string` finds the place, so the fix is small.
+
 - **A very long prompt.** "Copy for agent" for the whole report puts every finding
   in one argument to `wl-copy`, and Linux caps one at 128 KiB. A report of the
   fixtures' size is about 3 KiB, so it would take hundreds of findings. Then

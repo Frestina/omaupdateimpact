@@ -6,17 +6,22 @@ fictional one. GitHub is never asked: every release is in the cache already.
 """
 
 import contextlib
+import copy
 import datetime
 import io
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from tests.test_omaupdateimpact import (
+    SECRET,
+    UNDESCRIBED,
+    UNREADABLE,
     Terminal,
     impact,
     pseudo_terminal,
@@ -24,6 +29,7 @@ from tests.test_omaupdateimpact import (
     too_wide,
 )
 
+ROOT = Path(__file__).parent.parent
 MADE = datetime.datetime(2026, 1, 10, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
 BINDINGS = 'o.bind("SUPER + B", "Browser", "fictional-browser")\n'
 INSTALLED = {
@@ -154,12 +160,12 @@ esac""")
 
 class Keeping(AfterCase):
     def test_a_check_with_an_update_keeps_what_it_predicted(self):
-        document, code, _ = self.predict()
-        self.assertEqual(code, 1)
+        self.assertEqual(self.predict()[1], 1)
         kept = self.prediction()
         self.assertEqual(kept["made"], "2026-01-10T12:00:00+01:00")
         self.assertEqual((kept["tool"], kept["installed"], kept["target"]), (impact.__version__, "1.2.3-1", "v1.3.0"))
-        self.assertEqual(kept["report"], document)
+        self.assertNotIn("report", kept)
+        self.assertEqual(kept["unreadRemovals"], [])
         self.assertEqual(kept["pendingMigrations"], list(PENDING))
         self.assertEqual(kept["removals"], [
             {"package": "fictional-editor", "will": True, "migration": "migrations/1700000001.sh"},
@@ -167,7 +173,8 @@ class Keeping(AfterCase):
         ])
         self.assertEqual(kept["packages"], sorted(BEFORE))
         self.assertEqual(kept["dependencies"], ["fictional-lib"])
-        self.assertEqual(kept["files"], {
+        self.assertEqual({file["migrations"][0] for file in kept["files"].values()}, {"migrations/1700000003.sh"})
+        self.assertEqual({shown: file["was"] for shown, file in kept["files"].items()}, {
             "~/.config/fictional-app/keys.conf": impact.hashlib.sha256(b"a\n").hexdigest(),
             "~/.config/fictional-app/old.conf": impact.hashlib.sha256(b"old\n").hexdigest(),
             "~/.config/fictional-app/theme.conf": impact.hashlib.sha256(b"style = dark\n").hexdigest(),
@@ -226,7 +233,7 @@ class Keeping(AfterCase):
         (self.home / ".config/fictional-app/theme.conf").write_bytes(b"x" * (impact.LARGEST_SCANNED + 1))
         with mock.patch.object(impact, "MOST_KEPT_FILES", 4):
             self.predict()
-        files = self.prediction()["files"]
+        files = {shown: file["was"] for shown, file in self.prediction()["files"].items()}
         self.assertEqual(files["~/.config/fictional-app/theme.conf"], "unread")
         self.assertEqual(files["~/.config/fictional-scratch"], "unread")
         self.assertEqual(files["~/.config/fictional-cache"], "folder")
@@ -351,7 +358,7 @@ class After(AfterCase):
 
     def test_a_file_kept_as_unread_is_unknown(self):
         kept = self.prediction()
-        kept["files"]["~/.config/fictional-app/theme.conf"] = "unread"
+        kept["files"]["~/.config/fictional-app/theme.conf"]["was"] = "unread"
         (self.release / impact.PREDICTION).write_text(json.dumps(kept))
         self.update()
         document, code, _ = self.after()
@@ -467,6 +474,148 @@ class Unread(AfterCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.titles(document, "attention"),
                          ["fictional-player was removed after the prediction was made, and the report didn't predict it."])
+
+
+def older(prediction, document):
+    """The prediction as 0.3.14 kept it: the report whole, and each file's state alone."""
+    kept = copy.deepcopy(prediction)
+    del kept["unreadRemovals"]
+    return {**kept, "report": document, "files": {shown: file["was"] for shown, file in kept["files"].items()}}
+
+
+class NeverYourCommands(AfterCase):
+    """061: what a binding of yours runs is in nothing made from a check."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.release, {
+            "default/hypr/bindings.lua": BINDINGS + 'o.bind("SUPER + M", "Minimize", "fictional-minimize")\n',
+        })
+
+    def bindings(self, text):
+        write(self.home, {".config/hypr/bindings.lua": text})
+
+    def text(self):
+        """The whole report on v1.3.0, with its notes."""
+        out = io.StringIO()
+        self.pacman(BEFORE)
+        environment = {"PATH": str(self.stubs), "XDG_CACHE_HOME": str(self.base / "cache"),
+                       "XDG_CONFIG_HOME": str(self.base / "config"), "OMARCHY_PATH": str(self.installed)}
+        argv = ["omaupdateimpact", "v1.3.0", "--all", "--home", str(self.home)]
+        with mock.patch.dict(os.environ, environment), mock.patch("sys.argv", argv), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            impact.main()
+        return out.getvalue()
+
+    def prompt(self, document, code):
+        """What "Copy for agent" copies for the whole report, or "" without node."""
+        node = shutil.which("node")
+        if not node:
+            return ""
+
+        def state(call, *args):
+            done = subprocess.run([node, str(ROOT / "tests/plugin_state.js")], input=json.dumps([{"call": call, "args": args}]),
+                                  capture_output=True, text=True, timeout=30, check=True)
+            return json.loads(done.stdout)[0]
+
+        view = state("fromRun", {"started": True, "exitCode": code, "stdout": json.dumps(document), "stderr": ""})
+        prompt = state("agentPrompt", view, None, "/fictional/omaupdateimpact")
+        self.assertIn("omaupdateimpact-data", prompt)
+        return prompt
+
+    def test_no_command_is_in_anything_a_check_makes(self):
+        both = 'o.bind("SUPER + M", "Music", "play")\n' + UNDESCRIBED[0]
+        for call in (*UNDESCRIBED, *UNREADABLE, both):
+            with self.subTest(call):
+                self.bindings(call + "\n")
+                document, code, err = self.predict()
+                kept = (self.release / impact.PREDICTION).read_text()
+                made = [json.dumps(document), err, kept, self.text(), self.prompt(document, code)]
+                clashes = self.findings(document, "attention", "bindings")
+                self.assertEqual(len(clashes), 0 if call in UNREADABLE else 1)
+                for finding in clashes:
+                    made += [json.dumps(self.predict("--ack", finding["id"])[0]),
+                             (self.base / "config/omaupdateimpact/reviewed").read_text()]
+                    self.assertIn(finding["id"], made[-1])
+                for text in made:
+                    self.assertNotIn(SECRET, text)
+                    self.assertNotIn("hl.dsp", text)
+
+    def old_prediction(self, document):
+        """Keep the prediction as 0.3.14 did, with a report that quotes the command. Its path."""
+        path = self.release / impact.PREDICTION
+        document = copy.deepcopy(document)
+        document["findings"][0]["title"] = f"SUPER + M: your \"run {SECRET}\" will clash"
+        path.write_text(json.dumps(older(self.prediction(), document), indent=1))
+        self.assertIn(SECRET, path.read_text())
+        return path
+
+    def test_after_says_the_same_from_either_shape_and_writes_nothing(self):
+        write(self.release, {"migrations/1700000004.sh": UNREAD})
+        document, _, _ = self.predict()
+        new = self.prediction()
+        self.assertEqual(new["unreadRemovals"], ["migrations/1700000004.sh"])
+        write(self.home, {".config/fictional-app/theme.conf": "style = light\n"})
+        self.update(ran=(*PENDING, "1700000004.sh"), packages=("fictional-lib",))
+        expected = self.after()
+        self.assertIn("maybe by migrations/1700000004.sh", json.dumps(expected[0]))
+        self.assertIn("migrations/1700000003.sh looked like it would edit it.", json.dumps(expected[0]))
+        path = self.old_prediction(document)
+        before = path.read_bytes(), path.stat().st_ino
+        self.assertEqual(self.after(), expected)
+        self.assertEqual((path.read_bytes(), path.stat().st_ino), before)
+
+    def test_a_run_writes_a_prediction_with_a_report_again_without_it(self):
+        document, _, _ = self.predict()
+        new = self.prediction()
+        # One for another release than the run's own, so the run's own prediction doesn't replace it.
+        write(self.cache / "v1.2.3", {**INSTALLED, impact.NOTES: ""})
+        other = self.cache / "v1.2.3" / impact.PREDICTION
+        tags = mock.patch.object(impact, "channel_tag", return_value=("v1.3.0", ["v1.3.0"]))
+        limited = mock.patch.object(impact, "channel_tag", side_effect=impact.RateLimited("fictional"))
+        for name, run in (
+            ("an update", self.predict),
+            ("no update", lambda: self.main("1.3.0-1")),
+            ("no answer from GitHub", lambda: self.main("1.3.0-1")),
+        ):
+            with self.subTest(name), limited if name.startswith("no answer") else tags:
+                path = self.old_prediction(document)
+                shutil.copy(path, other)
+                run()
+                for kept in (path, other):
+                    self.assertEqual(json.loads(kept.read_text()), new)
+                    self.assertEqual(sorted(file.name for file in kept.parent.iterdir() if file.is_file()),
+                                     sorted([impact.NOTES, impact.PREDICTION]))
+                path.write_text(json.dumps(new))
+
+    def test_a_run_on_another_tree_or_one_it_cant_read_leaves_it_alone(self):
+        document, _, _ = self.predict()
+        path = self.old_prediction(document)
+        before = path.read_bytes()
+        self.main("1.2.3-1", "v1.3.0", "--root", str(self.installed))
+        self.main("1.2.3-1", "--target", str(self.release))
+        self.assertEqual(path.read_bytes(), before)
+        with mock.patch.object(impact, "channel_tag", return_value=("v1.3.0", ["v1.3.0"])):
+            for text in ('{"report": {}, "made": "yesterday"}', "not json", "[]"):
+                with self.subTest(text):
+                    path.write_text(text)
+                    self.main("1.3.0-1")
+                    self.assertEqual(path.read_text(), text)
+
+    def test_one_it_cant_write_or_that_a_run_is_using_waits(self):
+        document, _, _ = self.predict()
+        path = self.old_prediction(document)
+        before = path.read_bytes()
+        with mock.patch.object(impact, "channel_tag", return_value=("v1.3.0", ["v1.3.0"])):
+            with impact.locked(self.release, impact.fcntl.LOCK_SH):
+                self.assertEqual(self.main("1.3.0-1")[1:], (0, ""))
+            self.assertEqual(path.read_bytes(), before)
+            self.release.chmod(0o555)
+            self.addCleanup(self.release.chmod, 0o755)
+            _, code, err = self.main("1.3.0-1")
+            self.assertEqual(code, 0)
+            self.assertIn("Couldn't take the report out of", err)
+            self.assertEqual(path.read_bytes(), before)
 
 
 class Report(AfterCase):
