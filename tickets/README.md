@@ -117,4 +117,4 @@ when.
 | 055 | [Lint and check against v4.6.1](055-lint-against-v4-6-1.md) | 054 | done |
 | 056 | [Release 0.3.13](056-release-0-3-13.md) | 054, 055 | done |
 | 060 | [Release 0.3.14](060-release-0-3-14.md) | 057, 058, 059 | in progress |
-| 062 | [Release 0.3.15](062-release-0-3-15.md) | 061 | todo |
+| 062 | [Release 0.3.15](062-release-0-3-15.md) | 061 | in progress |

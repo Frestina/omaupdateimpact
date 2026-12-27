@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.15 (2026-12-27)
 
 - No finding quotes the command of a binding of yours. A clash named a binding with
   no description by its whole command, so a password or a token in it went on to the
