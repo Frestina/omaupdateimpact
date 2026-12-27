@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.14 (2026-12-27)
 
 - `omaupdateimpact --after` checks the last report before the update against what
   the update did: the release's files, the migrations, the packages and the files an
