@@ -54,6 +54,12 @@ Paths already ruled out are not here; they are under
 
 ## Limits to keep watching
 
+- **A command where a description goes, before options in a variable.** In
+  `o.bind("SUPER + M", "run it", opts)` the description was left out, and "run it" is
+  shown as one, wherever a clash goes. It reads the same as a described binding whose
+  command is in a variable, such as `o.bind("SUPER + M", "Mail", mail)`, and dropping
+  those descriptions would make common reports worse. Looking up what `opts` holds in
+  the same file would tell them apart. Waits for a real report.
 - **A very long prompt.** "Copy for agent" for the whole report puts every finding
   in one argument to `wl-copy`, and Linux caps one at 128 KiB. A report of the
   fixtures' size is about 3 KiB, so it would take hundreds of findings. Then

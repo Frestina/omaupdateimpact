@@ -399,6 +399,8 @@ description goes, so what is shown is checked first:
   `o.bind("SUPER + M", "run it")` the description was left out, so what is in its
   place is the command. Options in the command's place aren't one: a table is a
   command only with a key Omarchy's helper takes, such as `omarchy` or `launch`.
+  One case can't be told apart: in `o.bind("SUPER + M", "run it", opts)`, `opts` reads
+  as a command kept in a variable, which is common, so "run it" is shown.
 - `hl.bind`'s description is read from its options, and not from inside a string.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
