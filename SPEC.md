@@ -624,6 +624,14 @@ A finding has an id, a check, a level, a title, a detail, a fix when there is on
 reason when the release notes give one, and evidence. Levels are `attention`, `note`
 and `unknown`. An `unknown` also says whether the rest of its check still stood.
 
+No finding quotes the command of a binding of yours, as it can hold a password or a
+token, and a finding goes on to the reviewed file, the panel and an agent's prompt. A
+binding of yours is named by its description. One with none is "your binding without a
+description", and one the reader can't read in full isn't quoted at all. The evidence
+gives the line of each, and so does a clash's fix. The line is in neither the title
+nor the detail, as the id is made from those. A default's command may be shown, as it
+is Omarchy's.
+
 ### Reviewed findings
 
 Someone who has seen a finding and accepted it can say so, so it doesn't hide a new
@@ -867,8 +875,7 @@ nobody has to remember to save one.
 It holds:
 
 - when it was made, the installed version, the target and the tool's version
-- the run's `--json` document
-- the names of the pending migrations
+- the names of the pending migrations, and of those whose removals couldn't be read
 - each removal it predicted: the package, "will" or "may", and the migration. These
   come from the same findings, kept as data so `--after` never reads a title.
 - the installed packages, from `pacman -Qq`, and those installed as dependencies,
@@ -876,7 +883,13 @@ It holds:
 - a SHA-256 of each file of yours an edit note names, or that it is missing, for
   at most 1,000 files. A file over 10 MiB, one that can't be read, or one past
   that count, is kept as unread. A folder is kept as there, as it can't be hashed.
-  A wildcard's matches are files, each kept on its own.
+  A wildcard's matches are files, each kept on its own. Beside each are the
+  migrations that looked like they would edit it.
+
+It doesn't hold the report, only what `--after` needs from it, as a report names
+things in your files. 0.3.14 kept the whole report. A run on this machine that finds
+such a prediction writes it again without the report. `--after` writes nothing, and
+reads both.
 
 It stays in the tool's own cache, on this machine, like everything else there. A
 prune that removes the release removes its prediction with it.
