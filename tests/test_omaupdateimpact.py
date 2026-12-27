@@ -52,7 +52,7 @@ USER_BINDINGS = "~/.config/hypr/bindings.lua"
 
 def parse(text, source=""):
     parsed = impact.Parsed()
-    impact.parse_lua(text, parsed, source)
+    impact.parse_lua(text, parsed, source, yours=source == USER_BINDINGS)
     return parsed
 
 
@@ -748,6 +748,114 @@ class YourCommands(unittest.TestCase):
                       '{\n  focus = true,\n  webapp="x",\n}', '{ tui = "x" }'):
             with self.subTest(table):
                 self.assertIn('your "Mine" will clash', self.clash(f'o.bind("SUPER + M", "Mine", {table})').title)
+
+    # What each command of a call can be for its description to be shown, with what the file has before the call.
+    COMMANDS = (
+        ("", '"x"'), ("", "'x'"), ("", "[[x]]"), ("", '"x " .. y'), ("", 'a.b .. " x " .. f(1, "y")[2] .. (c or "d")'),
+        ("", '{ focus = "x", launch = "x" }'), ("", "function() go(1, 2) end"),
+        ("", "function(a, b) local c, d = 1, 2 if a then for i, j in b do go() end end end"),
+        ("", 'hl.dsp.exec_cmd("x")'), ("", 'hl.dsp.window.move({ x = 1, y = 2 })'), ("", 'o.launch("x")'),
+        ("", 'o.launch_webapp_sole("X", "https://x.invalid")'), ("", "o.launch_terminal()"), ("", 'o.notify("x")'),
+        ('local cmd = "x"', "cmd"), ("cmd = 'x'", "cmd"), ("local cmd <const> = [[x]];", "cmd"),
+        ('local cmd = "x " .. y\nlocal z = 1', "cmd"), ('local cmd = { launch = "x" }', "cmd"),
+        ("local cmd = function() local a, b = 1, 2 end", "cmd"), ("local function cmd() go() end", "cmd"),
+        ("function cmd(a) if a then go() end end", "cmd"), ('local cmd = hl.dsp.exec_cmd("x")', "cmd"),
+        ('local cmd = o.launch("x")', "cmd"),
+        # Used elsewhere, but never set.
+        ('local cmd = "x"\nprint(cmd, 1)\nif cmd == "y" then go(cmd .. "z") end\nt.cmd = 1', "cmd"),
+        ('local cmd = "x" -- cmd = opts\nlocal s = "cmd = opts"', "cmd"),
+        ('local cmd = { launch = "x" }\no.bind("F1", "A", cmd)', "cmd"),
+        ("function o.mine() end", 'o.launch("x")'),
+    )
+    # What may be options, so the description may be the command.
+    UNSURE = (
+        ("", "opts"), ("", "opts()"), ("", "opts.x"), ("", 'opts["x"]'), ("", "t:opts()"), ("", "(opts)"), ("", "..."), ("", "1"),
+        ("", "true"), ("", "nil"), ("", "{}"), ("", "{ locked = true }"), ("", "{ launch = nil, locked = true }"),
+        ("", '{ on = function() return 1, launch == 2 end }'), ("", '"x" and opts'), ("", 'opts or "x"'), ("", '"x" == y'),
+        ("", 'not "x"'), ("", 'a .. b == c'), ("", 'hl.dsp.exec_cmd("x") and opts'), ("", 'o.launch("x").opts'),
+        ("", "hl.dsp.exec_cmd"), ("", "o.launch"), ("", 'o.launch_on_start("x")'), ("", "o.region()"), ("", "hl.opts()"),
+        ("", "my.hl.dsp.opts()"), ("", "function() go()"),
+        ("local opts = { locked = true }", "opts"), ("opts = { locked = true }", "opts"), ("local opts = make()", "opts"),
+        ("local opts", "opts"), ('local cmd = "x"\nlocal opts = cmd', "opts"), ("local opts = nil", "opts"),
+        # Set twice, or where it may not run.
+        ('local opts = "x"\nopts = { locked = true }', "opts"), ('local opts = "x"\na, opts = 1, {}', "opts"),
+        ('local opts = "x"\nopts, a = {}, 1', "opts"), ('local opts = "x"\nlocal opts <const> = {}', "opts"),
+        ('local opts = "x"\nfunction reset() opts = {} end', "opts"), ('local opts = "x"\nf(function() a, opts = 1, {} end)', "opts"),
+        ('if a then opts = "x" end', "opts"), ('function f() opts = "x" end', "opts"), ('do local opts = "x" end', "opts"),
+        ('while a do opts = "x" end', "opts"), ('repeat local opts = "x" until a', "opts"), ('f({ opts = "x" })', "opts"),
+        ('f(function() opts = "x" end)', "opts"), ('goto on\nopts = "x"\n::on::', "opts"),
+        # Another variable of that name.
+        ('local opts = "x"\nlocal function f(opts) go() end', "opts"), ('local opts = "x"\nlocal f = function(a, opts) end', "opts"),
+        ('local opts = "x"\nfor opts = 1, 2 do go() end', "opts"), ('local opts = "x"\nfor a, opts in b do go() end', "opts"),
+        ('local opts = "x"\nlocal function opts() end', "opts"), ('local opts = "x"\nfunction t.f(opts) end', "opts"),
+        ('local opts = "x"\nfor--[[ ]]opts = 1, 2 do end', "opts"),
+        ('local opts = "x"\ndo local <const> opts go() end', "opts"),
+        # A field of that name, or the name where nothing is read.
+        ('t.opts = "x"', "opts"), ('local opts = "x"', "opts.y"), ('local opts = "x"', "t.opts"), ('-- opts = "x"', "opts"),
+        ("local s = 'opts = \"x\"'", "opts"), ('--[[\nlocal opts = "x"\n]]', "opts"),
+        # A value that goes on, or that something else can change.
+        ('local opts = "x"\nand { locked = true }', "opts"), ('local opts = o.launch("x")\n.opts', "opts"),
+        ('local opts = "x", 1', "opts"), ('local a, opts = "x", {}', "opts"),
+        ('local opts = { launch = "x" }\nopts.launch = nil', "opts"), ('local opts = { launch = "x" }\nstrip(opts)', "opts"),
+        ('local opts = { launch = "x" }\nlocal alias = opts', "opts"), ('opts = "x"\n_G["opts"] = {}', "opts"),
+        ('opts = "x"\nrequire("fictional")', "opts"), ('local opts = "x"\ndebug.setlocal(1, 1, {})', "opts"),
+        # A helper that is no longer Omarchy's.
+        ("local o = mine", '"x"'), ("function o.launch() return {} end", 'o.launch("x")'), ("o.launch = opts", 'o.launch("x")'),
+        ("hl.dsp = mine", 'hl.dsp.opts("x")'), ("local function f(hl) end", 'hl.dsp.opts("x")'),
+        ('o["launch"] = opts', 'o.launch("x")'), ("function o.{call}(keys, command, name) end", '"x"'),
+    )
+    # A rebind turns off the key as it is written, so only another spelling of it clashes.
+    CALLS = (("bind", "SUPER", ""), ("rebind", "META", ""), ("bind_toggle", "SUPER", ""), ("bind_hold", "SUPER", ', "Off", "off"'))
+
+    def test_a_description_shows_when_its_command_is_sure_to_be_one(self):
+        for before, command in self.COMMANDS:
+            for call, modifier, rest in self.CALLS:
+                for options in ("", ", { locked = true }", ", opts"):
+                    user = f'{before}\no.{call}("{modifier} + M", "Mine", {command}{rest}{options})'
+                    with self.subTest(user):
+                        self.assertIn('your "Mine', titles(self.found(user), "attention")[0])
+
+    def test_a_command_never_shows_when_what_follows_it_may_not_be_one(self):
+        for before, command in self.UNSURE:
+            for call, modifier, rest in self.CALLS:
+                user = f'{before.replace("{call}", call)}\no.{call}("{modifier} + M", "run {SECRET}", {command}{rest})'
+                with self.subTest(user):
+                    shown = [finding.title for finding in self.found(user)]
+                    self.assertFalse([title for title in shown if 'your "' in title])
+                    # It is still compared, or said not to be.
+                    self.assertTrue([title for title in shown if "without a description" in title or "couldn't be read" in title])
+        for release in ("opts", "{ locked = true }", "opts()", ""):
+            with self.subTest(release):
+                self.found(f'o.bind_hold("SUPER + M", "run {SECRET}", "Off", "end {SECRET}", {release})')
+                self.found(f'o.bind_hold("SUPER + M", "On", "x", "end {SECRET}", {release})')
+
+    def test_a_variable_counts_only_from_where_it_is_set(self):
+        for user in (
+            f'o.bind("SUPER + M", "run {SECRET}", opts)\nlocal opts = "x"',
+            f'local opts = "x" .. f(function() o.bind("SUPER + M", "run {SECRET}", opts) end)',
+            f'local function f(opts) o.bind("SUPER + M", "run {SECRET}", opts) end',
+            f'for _, opts in ipairs(all) do o.bind("SUPER + M", "run {SECRET}", opts) end',
+            f'o.bind("SUPER + M", "run {SECRET}", opts, function() opts = "x" end)',
+        ):
+            with self.subTest(user):
+                self.assertIn("without a description", titles(self.found(user), "attention")[0])
+        # Set outside, a call inside a block has it too.
+        user = 'local cmd = "x"\nif a then\n  o.bind("SUPER + M", "Mine", cmd)\nend'
+        self.assertIn('your "Mine"', self.clash(user).title)
+
+    def test_a_comma_in_a_function_isnt_the_calls(self):
+        body = f'function() return 1, "run {SECRET}", "x", 2 end'
+        self.assertIn('your "On / Off"', self.clash(f'o.bind_hold("SUPER + M", "On", {body}, "Off", "x")').title)
+        # In the defaults it ends the function, as before.
+        [bind] = parse('o.bind("SUPER + M", "Mine", function() local a, b = 1, 2 end)').binds["SUPER + M"]
+        self.assertEqual(bind.command, "function()local a")
+        user = f'hl.bind("SUPER + M", function() return 1, {{ description = "run {SECRET}" }} end, {{ description = "Mine" }})'
+        self.assertIn('your "Mine"', self.clash(user).title)
+
+    def test_hl_bind_shows_the_description_in_its_options(self):
+        for command in ("opts", "{}", "opts()", '"x"'):
+            with self.subTest(command):
+                self.assertIn('your "Mine"', self.clash(f'hl.bind("SUPER + M", {command}, {{ description = "Mine" }})').title)
 
     def test_a_quote_or_bracket_too_few_or_too_many_never_shows_a_command(self):
         calls = [

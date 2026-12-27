@@ -527,7 +527,13 @@ class NeverYourCommands(AfterCase):
         both = 'o.bind("SUPER + M", "Music", "play")\n' + UNDESCRIBED[0]
         options = f'o.bind("SUPER + M", "run {SECRET}", {{ locked = true }})'
         computed = f'hl.bind(key(hl.dsp.exec_cmd("run {SECRET}")), "x")'
-        for call in (*UNDESCRIBED, *UNREADABLE, both, options, computed):
+        variables = [
+            before + f'o.{helper}("{modifier} + M", "run {SECRET}", {command})'
+            for before, command in (("local opts = { locked = true } ", "opts"), ("", "opts"), ("", "opts()"),
+                                    ('local opts = "x" opts = {} ', "opts"), ("local function f(opts) end ", "opts"))
+            for helper, modifier in (("bind", "SUPER"), ("rebind", "META"), ("bind_toggle", "SUPER"), ("bind_hold", "SUPER"))
+        ]
+        for call in (*UNDESCRIBED, *UNREADABLE, both, options, computed, *variables):
             with self.subTest(call):
                 self.bindings(call + "\n")
                 document, code, err = self.predict()

@@ -100,20 +100,43 @@ BIND_CALLS = ["o.bind_toggle", "o.bind_hold", "o.rebind", "o.bind", "hl.bind", "
 HELPERS_READ = {"o.bind_toggle", "o.bind_hold", "o.rebind", "o.bind", "o.preinstalled_bindings_enabled"}
 HELPER = re.compile(r"(?<![\w.])(?:function\s+(o[.:][\w.:]*[Bb]ind\w*)|(o\.[\w.]*[Bb]ind\w*)\s*=\s*[A-Za-z_])")
 LONG_STRING = re.compile(r"\[(=*)\[")
-# Where each call takes its commands, by their place among its arguments.
+# Where each of Omarchy's helpers takes its commands, by their place among its arguments. A description left out
+# puts one in the description's place. hl.bind isn't here, as it names its description.
 COMMAND_ARGUMENTS = {
-    "hl.bind": [1], "o.bind": [2], "o.rebind": [2], "o.bind_toggle": [2], "o.bind_hold": [2, 4],
+    "o.bind": [2], "o.rebind": [2], "o.bind_toggle": [2], "o.bind_hold": [2, 4],
 }
 # What makes a table a command, in any release from v4.0.6 to v4.6.3: the keys command_from in
 # default/hypr/helpers.lua takes. focus isn't one, as it only changes what the others do.
 COMMAND_KEYS = {"omarchy", "menu", "panel", "panel_at", "audio", "brightness", "ipc", "launch", "webapp", "tui"}
-TABLE_KEY = re.compile(r"([A-Za-z_]\w*)\s*=(?!=)")
+TABLE_KEY = re.compile(r"\s*([A-Za-z_]\w*)\s*=(?!=)(?!\s*(?:nil|false)\b)")
+# The calls that give a command: Hyprland's dispatchers, and what default/hypr/helpers.lua has for it in any release
+# from v4.0.6 to v4.6.3.
+COMMAND_CALL = re.compile(r"(hl\.dsp(?:\.[A-Za-z_]\w*)+|o\.(?:launch(?:_terminal|_webapp|_webapp_sole|_sole)?|notify))\s*\(")
+LUA_RESERVED = {
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not",
+    "or", "repeat", "return", "then", "true", "until", "while",
+}
+LUA_FUNCTION = re.compile(r"function\s*\(")
+LUA_BLOCKS = {"function": 1, "do": 1, "if": 1, "repeat": 1, "end": -1, "until": -1}
+LUA_BLOCK = re.compile(rf"\b(?:{'|'.join(LUA_BLOCKS)})\b")
+# One token of Lua whose strings are quotes all through. See LuaCommands.
+LUA_PART = re.compile(r"[A-Za-z_]\w*|\d\w*(?:\.\d\w*)?|\"+|\.\.\.?|[=~<>]=|::|\S")
+LUA_NUMBER = re.compile(r"\d\w*(?:\.\d\w*)?")
+LUA_NAME = re.compile(r"[A-Za-z_]\w*")
+# What can follow a value: a field, a method's name, a call or an index.
+LUA_SUFFIX = re.compile(r"\s*(?:\.(?!\.)\s*[A-Za-z_]\w*|:(?!:)\s*[A-Za-z_]\w*|([(\[]))")
+LUA_JOIN = re.compile(r"\s*\.\.(?!\.)\s*")
+# After a statement's value: the file's end, a semicolon or a word that starts the next statement.
+LUA_NEXT = re.compile(r"\s*(?:\Z|;|(?!(?:and|or)\b)[A-Za-z_])")
+# With one of these in a file, a variable can change where no "=" shows it. The first can skip a line or change a local.
+LUA_HIDES_ANY = {"goto", "debug"}
+LUA_HIDES_GLOBALS = {"_G", "_ENV", "require", "dofile", "load", "loadfile", "loadstring", "setfenv", "getfenv"}
 # The escapes that let a Lua string go on to the next line, with every other one.
 STRING_ESCAPE = re.compile(r"\\(?:z\s*|.)", re.DOTALL)
 DESCRIPTION = re.compile(r"\bdescription\s*=\s*([\"'])(.*?)\1")
 BIND_CALL = re.compile(rf"(?<![\w.])({'|'.join(re.escape(name) for name in BIND_CALLS)})\s*\(")
-# What lua_brackets stops at: a string's start, a bracket or a comma.
-LUA_TOKEN = re.compile(r"[\"'\[\](){},]")
+# What lua_brackets stops at: a string's start, a bracket, a comma, or a word that opens or closes a block.
+LUA_TOKEN = re.compile(rf"[\"'\[\](){{}},]|{LUA_BLOCK.pattern}")
 TEXT_SUFFIXES = {"", ".lua", ".sh", ".hook", ".conf", ".toml", ".json", ".jsonc", ".qml", ".js", ".py"}
 STARTUP_FILES = [
     ".bashrc", ".bashrc.local", ".bash_profile", ".bash_login", ".bash_aliases", ".bash_logout",
@@ -300,8 +323,8 @@ class Bind:
     source: str = ""
     keys: str = ""
     line: int = 0
-    # False when its call has no command where one goes, so what reads as its description could be the command.
-    whole: bool = True
+    # Whether what reads as its description is sure to be one, and not the command. Only read for a bind of yours.
+    whole: bool = False
 
     def actions(self):
         """What this bind does: its command, and its description if it has one. Two binds share one when they do the same."""
@@ -527,7 +550,8 @@ def blank_comments(text):
             end = end or text.find("\n", i)
             if end < 0:
                 break
-            out.append("\n" * text.count("\n", i, end))
+            # Never nothing, or the words around a comment become one.
+            out.append("\n" * text.count("\n", i, end) or " ")
             i = end
             continue
         end = quoted_end(text, i) or i + 1
@@ -557,12 +581,14 @@ def quoted_end(text, start):
     return string_end(text, start) if text[start] in "\"'" else long_string_end(text, start)
 
 
-def lua_brackets(text):
+def lua_brackets(text, functions=False):
     """Pairs every bracket with its closer, and lists the commas directly inside it.
 
     One pass does it, so a file of many calls costs no more than its length.
     Strings are skipped, and their spans come back in order. Any closer closes
     the innermost bracket, whatever its kind, and one that never closes has none.
+    With functions, a comma in the body of a function is the function's own. Without,
+    a function written in a call ends at its first comma.
     """
     closers, commas, strings, opens = {}, {}, [], []
     found = LUA_TOKEN.search(text)
@@ -575,14 +601,17 @@ def lua_brackets(text):
             found = LUA_TOKEN.search(text, end)
             continue
         if char in "([{":
-            opens.append(index)
+            opens.append([index, 0])
             commas[index] = []
         elif char in ")]}":
             if opens:
-                closers[opens.pop()] = index
-        elif opens:
-            commas[opens[-1]].append(index)
-        found = LUA_TOKEN.search(text, index + 1)
+                closers[opens.pop()[0]] = index
+        elif char != ",":
+            if functions and opens:
+                opens[-1][1] = max(0, opens[-1][1] + LUA_BLOCKS[found.group()])
+        elif opens and not opens[-1][1]:
+            commas[opens[-1][0]].append(index)
+        found = LUA_TOKEN.search(text, found.end())
     return closers, commas, strings
 
 
@@ -615,13 +644,180 @@ def left_open(text, start, end):
     return "\n" in body or len(body) < 2 or body[-1] != body[0]
 
 
-def is_command(arg):
-    """Whether an argument can be the command of a binding. A table is only options without a key that makes it one."""
-    if not arg.startswith("{"):
-        # A key with no table around it is options with a brace missing.
-        return arg not in ("", "nil", "true", "false") and not TABLE_KEY.match(arg)
-    keys = (TABLE_KEY.match(entry) for entry in call_arguments(arg, 0) or [])
-    return any(key and key.group(1) in COMMAND_KEYS for key in keys)
+class LuaCommands:
+    """Which values in one Lua file are sure to be a command. Anything it isn't sure of isn't one."""
+
+    def __init__(self, text, brackets):
+        self.closers, self.commas, strings = brackets
+        self.strings = dict(strings)
+        # The text with every string blanked by quotes, so a word or a bracket in one is never read.
+        out, at = [], 0
+        for start, end in strings:
+            out += [text[at:start], '"' * (end - start)]
+            at = end
+        self.code = "".join([*out, text[at:]])
+        self.names = None
+
+    def are_commands(self, name, start):
+        """Whether each command of the call to a helper, whose bracket is at start, is sure to be one."""
+        self.read_names()
+        if self.changed(name):
+            return False
+        cuts = [start, *self.commas[start], self.closers[start]]
+        for place in COMMAND_ARGUMENTS[name]:
+            if len(cuts) < place + 2:
+                return False
+            at, stop = self.skip(cuts[place] + 1), cuts[place + 1]
+            end = self.command_end(at, stop) or self.variable_end(at)
+            if end is None or self.skip(end) != stop:
+                return False
+        return True
+
+    def skip(self, at):
+        """The next place that isn't a space."""
+        while at < len(self.code) and self.code[at].isspace():
+            at += 1
+        return at
+
+    def closed(self, at):
+        """Where the bracket at this place ends, or None if it doesn't or another kind closes it."""
+        end = self.closers.get(at)
+        return end + 1 if end and self.code[at] + self.code[end] in ("()", "[]", "{}") else None
+
+    def command_end(self, at, stop=sys.maxsize):
+        """Where the command written at this place ends, or None if none is. A function ends before stop."""
+        if self.code.startswith("{", at):
+            return self.closed(at) if self.is_command_table(at) else None
+        if LUA_FUNCTION.match(self.code, at):
+            depth = 0
+            for word in LUA_BLOCK.finditer(self.code, at, stop):
+                depth += LUA_BLOCKS[word.group()]
+                if not depth:
+                    return word.end()
+            return None
+        end = self.value_end(at)
+        if end is None:
+            return None
+        joined, join = False, LUA_JOIN.match(self.code, end)
+        while join:
+            joined, end = True, self.value_end(join.end())
+            if end is None:
+                return None
+            join = LUA_JOIN.match(self.code, end)
+        if joined or at in self.strings:
+            return end
+        call = COMMAND_CALL.match(self.code, at)
+        return end if call and self.closed(call.end() - 1) == end and not self.changed(call.group(1)) else None
+
+    def is_command_table(self, at):
+        if at not in self.closers:
+            return False
+        cuts = [at, *self.commas[at], self.closers[at]]
+        keys = (TABLE_KEY.match(self.code, after + 1, before) for after, before in itertools.pairwise(cuts))
+        return any(key and key.group(1) in COMMAND_KEYS for key in keys)
+
+    def value_end(self, at):
+        """Where one string, number, variable or bracket ends, with the fields and calls after it, or None."""
+        if at in self.strings:
+            return self.strings[at]
+        number = LUA_NUMBER.match(self.code, at)
+        if number:
+            return number.end()
+        if self.code.startswith("(", at):
+            end = self.closed(at)
+        else:
+            name = LUA_NAME.match(self.code, at)
+            end = name.end() if name and name.group() not in LUA_RESERVED else None
+        while end is not None:
+            suffix = LUA_SUFFIX.match(self.code, end)
+            if not suffix:
+                break
+            end = self.closed(suffix.start(1)) if suffix.group(1) else suffix.end()
+        return end
+
+    def variable_end(self, at):
+        """Where the variable at this place ends, if the file sets it once, before here, to a command. None if not."""
+        name = LUA_NAME.match(self.code, at)
+        if not name or self.sets.get(name.group()) != 1 or name.group() not in self.values:
+            return None
+        end, is_local, is_table = self.values[name.group()]
+        hides = LUA_HIDES_ANY if is_local else LUA_HIDES_ANY | LUA_HIDES_GLOBALS
+        # A table can lose its command wherever else it is used.
+        if end > at or hides & self.names or (is_table and name.group() in self.used):
+            return None
+        return name.end()
+
+    def changed(self, path):
+        """Whether the file sets this function of Omarchy's or Hyprland's, or anything it is in."""
+        parts = path.split(".")
+        return parts[0] in self.sets or any(".".join(parts[: count + 1]) in self.fields for count in range(1, len(parts)))
+
+    def read_names(self):
+        """Find what the file sets, in one pass. What only may set a variable, such as a name in a list, counts too."""
+        if self.names is not None:
+            return
+        # Every word, how often each variable is set, the ones used other than as a helper's argument, the fields set,
+        # and what each variable set outside any block or bracket holds, if that is a command.
+        self.names, self.sets, self.used, self.fields, self.values = set(), {}, set(), set(), {}
+        calls = {match.end() - 1 for match in BIND_CALL.finditer(self.code)}
+        parts = [(part.group(), part.start()) for part in LUA_PART.finditer(self.code)]
+        words = ["", *(word for word, _ in parts), "", "", "", "", ""]
+        # Each open bracket: where it is, whether it holds a function's parameters, and the blocks open in it.
+        opens, blocks, header = [], 0, False
+        path, listed = "", False
+        for index, (word, at) in enumerate(parts, 1):
+            before, after = words[index - 1], words[index + 1]
+            if word in ("(", "[", "{"):
+                opens.append([at, header, 0])
+                header = False
+            elif word in (")", "]", "}"):
+                if opens:
+                    opens.pop()
+            elif word in LUA_BLOCKS:
+                blocks += LUA_BLOCKS[word]
+                header = word == "function"
+                if opens:
+                    opens[-1][2] += LUA_BLOCKS[word]
+            if not LUA_NAME.match(word):
+                continue
+            self.names.add(word)
+            if word in LUA_RESERVED:
+                continue
+            # Directly in a bracket, a comma goes between values. Anywhere else it can go between what is set.
+            in_list = not opens or opens[-1][2] > 0
+            if before in (".", ":"):
+                path += "." + word
+                if header or after == "=" or (in_list and (listed or after == ",")):
+                    self.fields.add(path)
+                continue
+            path, listed = word, before == ","
+            constant = after == "<" and words[index + 2] in ("const", "close") and words[index + 3] == ">"
+            if after in (".", ":", "(", "[") and before != "function":
+                is_set = after == "[" and word in ("o", "hl")
+            else:
+                is_set = (
+                    (bool(opens) and opens[-1][1]) or constant or after in ("=", "in")
+                    or (before in ("local", "function", "for", "goto") and after not in (".", ":"))
+                    or (in_list and "," in (before, after))
+                    or (before == ">" and words[index - 2] in ("const", "close"))
+                )
+            if not is_set:
+                # A whole argument of a helper is only read there.
+                if not (opens and opens[-1][0] in calls and not in_list and before in ("(", ",") and after in (",", ")")):
+                    self.used.add(word)
+                continue
+            self.sets[word] = self.sets.get(word, 0) + 1
+            if opens or before == ",":
+                continue
+            if before == "function" and blocks == 1 and after == "(":
+                self.values[word] = (at, words[index - 2] == "local", False)
+            equals = index + 4 if constant else index + 1
+            if blocks or words[equals] != "=" or equals >= len(parts):
+                continue
+            value = parts[equals][1]
+            end = self.command_end(value)
+            if end is not None and LUA_NEXT.match(self.code, end):
+                self.values[word] = (end, before == "local", self.code[value] == "{")
 
 
 def table_description(options):
@@ -684,7 +880,7 @@ def unbind(parsed, keys, source):
     parsed.remove(chord, spelling(keys))
 
 
-def parse_lua(text, parsed, source=""):
+def parse_lua(text, parsed, source="", yours=False):
     """Collect the bind and unbind calls in one Lua file.
 
     A call the reader can't read in full holds the rest of the file, and is one
@@ -692,14 +888,17 @@ def parse_lua(text, parsed, source=""):
     file spends each call's length, so a call inside a call is paid for again. From
     a string left open on, what is a string and what is a call can't be told apart,
     so there the rest of the file is one too, whether or not a call shows in it.
+    In a file of yours, what may not be a description is told apart, as it can be
+    the command.
     """
     text = blank_comments(text)
-    brackets = lua_brackets(text)
+    brackets = lua_brackets(text, functions=yours)
     strings = brackets[2]
     starts = [start for start, _ in strings]
     breaks = [found.start() for found in re.finditer("\n", text)]
     broken = next((start for start, end in strings if left_open(text, start, end)), None)
     left = len(text) + LUA_BUDGET
+    commands = LuaCommands(text, brackets)
 
     def line_of(index):
         return bisect.bisect_left(breaks, index) + 1
@@ -731,7 +930,7 @@ def parse_lua(text, parsed, source=""):
         if name == "hl.unbind":
             continue
         args += [""] * (5 - len(args))
-        whole = all(is_command(args[place]) for place in COMMAND_ARGUMENTS[name])
+        whole = yours and (name == "hl.bind" or commands.are_commands(name, start))
         if name == "hl.bind":
             pairs = [(table_description(args[2]), args[1])]
         elif name == "o.bind_hold":
@@ -803,7 +1002,7 @@ def read_user_bindings(path, shown):
     if not path.exists():
         return parsed, []
     try:
-        parse_lua(path.read_text(errors="replace"), parsed, shown)
+        parse_lua(path.read_text(errors="replace"), parsed, shown, yours=True)
     except OSError as error:
         return Parsed(), [unreadable_bindings(shown, error.strerror)]
     return parsed, []

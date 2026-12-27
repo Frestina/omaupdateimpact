@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- A description of yours is shown only when it is sure to be one. In
+  `o.bind("SUPER + M", "run it", opts)` the description was left out, and the command
+  was shown as one, in the report and in the prompt of "Copy for agent". It is now
+  "your binding without a description", with its line. The same goes for a described
+  binding whose command is in a variable that `bindings.lua` doesn't set, or sets more
+  than once. The README lists what counts as a command.
+- If you marked a clash of such a binding reviewed, it asks for review again, once. The
+  line `--ack` wrote for it can still hold the command. It is in
+  `~/.config/omaupdateimpact/reviewed`, for you to delete.
+
 ## 0.3.15 (2026-12-27)
 
 - No finding quotes the command of a binding of yours. A clash named a binding with
@@ -8,11 +20,11 @@
   "Copy for agent". It is now "your binding without a description". A call of yours
   with a quote or a bracket missing, and a computed key of yours, were quoted too, and
   are now named by their line.
-- A quote, a `[[` or a `--[[` left open before a binding is a limit, exit 3. It hid
-  every binding after it, and the check could say nothing needs attention.
 - If you marked such a clash reviewed, it asks for review again, once. The line
   `--ack` wrote for it can still hold the command. It is in
   `~/.config/omaupdateimpact/reviewed`, for you to delete.
+- A quote, a `[[` or a `--[[` left open before a binding is a limit, exit 3. It hid
+  every binding after it, and the check could say nothing needs attention.
 - The prediction kept for `--after` no longer holds the report, only what `--after`
   needs from it. The next check takes the report out of one that 0.3.14 kept.
 - The fix and the evidence of a clash, of a computed key of yours, and of a part of

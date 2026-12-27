@@ -81,7 +81,7 @@ when.
 | 058 | [Find the newest release when the rate limit is used up](058-check-past-the-rate-limit.md) | 057 | done |
 | 059 | [Fit a narrow terminal](059-fit-a-narrow-terminal.md) | 058 | done |
 | 061 | [Never quote your commands](061-never-quote-your-commands.md) | 060 | done |
-| 063 | [Show a description only when it is sure to be one](063-only-a-sure-description.md) | 061 | todo |
+| 063 | [Show a description only when it is sure to be one](063-only-a-sure-description.md) | 061 | done |
 
 ### M4 Plugin: on the desktop and in the marketplace
 

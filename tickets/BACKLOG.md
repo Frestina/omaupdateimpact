@@ -54,6 +54,9 @@ Paths already ruled out are not here; they are under
 
 ## Limits to keep watching
 
+- **A function written in a default binding is read up to its first comma.** So a
+  change after it isn't seen as one. In v4.5.0 to v4.6.3 only `jis.lua`'s zoom in is
+  cut. 063 reads your own bindings past it, and left the defaults as they were.
 - **A very long prompt.** "Copy for agent" for the whole report puts every finding
   in one argument to `wl-copy`, and Linux caps one at 128 KiB. A report of the
   fixtures' size is about 3 KiB, so it would take hundreds of findings. Then

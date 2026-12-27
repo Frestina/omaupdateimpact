@@ -58,12 +58,12 @@ confidently, including in the report copied for an agent."
 
 ## Done when
 
-- [ ] A description is shown only in a call whose commands are all known to be
+- [x] A description is shown only in a call whose commands are all known to be
       commands, or by `hl.bind`'s options.
-- [ ] No made-up secret is in any output, for every case in Scope.
-- [ ] A described binding whose command is in a variable the file sets keeps its
+- [x] No made-up secret is in any output, for every case in Scope.
+- [x] A described binding whose command is in a variable the file sets keeps its
       description.
-- [ ] The defaults of every release read as before.
-- [ ] Each new test fails without its fix.
-- [ ] The README and the changelog say what changed.
-- [ ] `tests/run` passes.
+- [x] The defaults of every release read as before.
+- [x] Each new test fails without its fix.
+- [x] The README and the changelog say what changed.
+- [x] `tests/run` passes.
