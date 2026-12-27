@@ -395,12 +395,14 @@ description goes, so what is shown is checked first:
 
 - A computed key of yours is named by its line, and its expression is never shown. It
   can hold the command, as in `o.bind(table.unpack({...}))`.
-- A description is shown only when its call has every command it takes. In
-  `o.bind("SUPER + M", "run it")` the description was left out, so what is in its
-  place is the command. Options in the command's place aren't one: a table is a
-  command only with a key Omarchy's helper takes, such as `omarchy` or `launch`.
-  One case can't be told apart: in `o.bind("SUPER + M", "run it", opts)`, `opts` reads
-  as a command kept in a variable, which is common, so "run it" is shown.
+- Omarchy's helpers take a description by its place, so one left out puts the command
+  there, as in `o.bind("SUPER + M", "run it")` or `o.bind("SUPER + M", "run it", opts)`.
+  A description is shown only when every command of its call is known to be one: a
+  string, a table with a key Omarchy's helper takes, such as `omarchy` or `launch`, a
+  function, a call that gives a command, such as `hl.dsp.exec_cmd`, or a variable the
+  same file sets once, before the call, to one of those. With anything else the
+  binding counts as one without a description. So a description whose command is in a
+  variable set elsewhere isn't shown, which is the price of never showing a command.
 - `hl.bind`'s description is read from its options, and not from inside a string.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
