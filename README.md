@@ -373,7 +373,8 @@ It reads your config, so here is what it does with it.
   command: a string, a function, a table such as `{ launch = "..." }`, a call such as
   `hl.dsp.exec_cmd("...")` or `o.launch("...")`, or a variable the file sets once,
   before the binding, to one of those. `hl.bind` names its description, so that one is
-  always shown. A description is shown as you wrote it.
+  always shown. A description is shown as you wrote it, so a command that you put in
+  its place, with the description after it, is shown too.
 - **It changes nothing.** The only thing it writes is its cache, the prediction for
   `--after` included. `--ack`, and "Mark
   reviewed" in the panel, add a line to `~/.config/omaupdateimpact/reviewed`.

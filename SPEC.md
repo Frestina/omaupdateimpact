@@ -402,7 +402,10 @@ description goes, so what is shown is checked first:
   function, a call that gives a command, such as `hl.dsp.exec_cmd`, or a variable the
   same file sets once, before the call, to one of those. With anything else the
   binding counts as one without a description. So a description whose command is in a
-  variable set elsewhere isn't shown, which is the price of never showing a command.
+  variable set elsewhere isn't shown, which is the price of not showing a command.
+  A command written where the description goes, with another string after it, can't be
+  told apart: `o.bind("SUPER + M", "run it", "Mail")` shows "run it". That binding
+  runs `Mail`, so it doesn't work either.
 - `hl.bind`'s description is read from its options, and not from inside a string.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
