@@ -64,7 +64,9 @@ break the same way.
       terminal, but in a note's title or something longer than the width.
 - [x] At 88 columns or more, and off a terminal, lines fill to 88.
 - [x] A command or a line to copy is never split.
-- [ ] "Open report" in the panel gives a report that fits its window.
+- [x] "Open report" in the panel gives a report that fits its window. The owner
+      opened one in Omarchy's floating terminal, which "Open report" uses, on
+      2026-12-27. It holds 88 characters on that machine, with little to spare.
 - [x] Each new test fails without its fix.
 - [x] `tests/run` prints no `ResourceWarning`, and passes.
 - [x] The changelog says what changed.
