@@ -397,16 +397,24 @@ description goes, so what is shown is checked first:
   can hold the command, as in `o.bind(table.unpack({...}))`.
 - Omarchy's helpers take a description by its place, so one left out puts the command
   there, as in `o.bind("SUPER + M", "run it")` or `o.bind("SUPER + M", "run it", opts)`.
-  A description is shown only when every command of its call is known to be one: a
-  string, a table with a key Omarchy's helper takes, such as `omarchy` or `launch`, a
-  function, a call that gives a command, such as `hl.dsp.exec_cmd`, or a variable the
-  same file sets once, before the call, to one of those. With anything else the
-  binding counts as one without a description. So a description whose command is in a
-  variable set elsewhere isn't shown, which is the price of not showing a command.
-  A command written where the description goes, with another string after it, can't be
-  told apart: `o.bind("SUPER + M", "run it", "Mail")` shows "run it". That binding
-  runs `Mail`, so it doesn't work either.
-- `hl.bind`'s description is read from its options, and not from inside a string.
+  So a description is shown only in a plain binding, where everything that decides what
+  it is can be read. When any of this isn't so, the binding counts as one without a
+  description:
+  - The file uses `o` and `hl` only to call them, or to define a helper of its own, and
+    has nothing that could change them unseen, such as `_G`, `load` or `require`.
+  - The call is a statement of its own, with no more arguments than it takes.
+  - Every command of a helper's call is known to be one: a string that isn't empty, a
+    `..` join, a function, a call that gives a command, such as `hl.dsp.exec_cmd`, or a
+    variable the same file sets once, before the call, to one of those. A table is one
+    when the key Omarchy's helper reads, such as `launch`, has a string or a join, and
+    no key comes twice or in brackets.
+  - `hl.bind` takes its description in its options. They are a table written in the
+    call, with `description` directly in it, once, as one string.
+
+  So a description whose command is in a variable set elsewhere isn't shown, which is
+  the price of not showing a command. A command written where the description goes, with
+  another string after it, can't be told apart: `o.bind("SUPER + M", "run it", "Mail")`
+  shows "run it". That binding runs `Mail`, so it doesn't work either.
 
 Modifiers follow Hyprland's Lua parser (`LuaBindingsToplevel.cpp`, checked at
 v0.56.2): `CTRL` and `CONTROL`, `ALT` and `MOD1`, `SUPER`, `WIN`, `LOGO`, `MOD4` and

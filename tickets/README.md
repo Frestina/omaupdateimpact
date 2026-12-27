@@ -24,8 +24,8 @@ later are in [BACKLOG.md](BACKLOG.md).
   verified 0.3.13, `cc362f530f77d06a04dbe916225dc4c5fa34b377`, on 2026-12-12
   ([issue 18093](https://github.com/omacom/omarchy-plugin-marketplace/issues/18093)).
   [Issue 19856](https://github.com/omacom/omarchy-plugin-marketplace/issues/19856)
-  is in review. It names 0.3.15, `6082ba5fb0f276f99c789b758cc7657d625d42f3`, and the
-  reviewer asked for one more fix, which goes out as 0.3.16.
+  is in review. It names 0.3.16, `adfd190a3d2120d9b6ff6f2a94d696e6b8122198`, and the
+  reviewer asked for one more fix, which goes out as 0.3.17.
   Changing a request's target means editing its "Target commit" field, which
   reruns the checks; a comment naming a new SHA doesn't.
 - **Fixtures are fictional.** No real paths, hostnames or personal config in the
@@ -82,6 +82,7 @@ when.
 | 059 | [Fit a narrow terminal](059-fit-a-narrow-terminal.md) | 058 | done |
 | 061 | [Never quote your commands](061-never-quote-your-commands.md) | 060 | done |
 | 063 | [Show a description only when it is sure to be one](063-only-a-sure-description.md) | 061 | done |
+| 065 | [One closed rule for when a description is shown](065-one-closed-rule-for-descriptions.md) | 063 | todo |
 
 ### M4 Plugin: on the desktop and in the marketplace
 
@@ -121,3 +122,4 @@ when.
 | 060 | [Release 0.3.14](060-release-0-3-14.md) | 057, 058, 059 | in progress |
 | 062 | [Release 0.3.15](062-release-0-3-15.md) | 061 | in progress |
 | 064 | [Release 0.3.16](064-release-0-3-16.md) | 063 | in progress |
+| 066 | [Release 0.3.17](066-release-0-3-17.md) | 065 | todo |
