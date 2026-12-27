@@ -23,6 +23,8 @@ later are in [BACKLOG.md](BACKLOG.md).
   Ticking a ticket after its tag is committed here, not pushed. The marketplace
   verified 0.3.13, `cc362f530f77d06a04dbe916225dc4c5fa34b377`, on 2026-12-12
   ([issue 18093](https://github.com/omacom/omarchy-plugin-marketplace/issues/18093)).
+  [Issue 19856](https://github.com/omacom/omarchy-plugin-marketplace/issues/19856)
+  asks for 0.3.14, `ab37aae5425cec309b8811efa4f6436a9c10c67e`, and is in review.
   Changing a request's target means editing its "Target commit" field, which
   reruns the checks; a comment naming a new SHA doesn't.
 - **Fixtures are fictional.** No real paths, hostnames or personal config in the
