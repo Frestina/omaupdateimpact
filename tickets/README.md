@@ -76,6 +76,7 @@ when.
 | 051 | [Small fixes from 4.6.0's report](051-small-fixes-from-4-6-0.md) | 050 | done |
 | 057 | [Check the prediction after the update](057-check-the-prediction.md) | 056 | done |
 | 058 | [Find the newest release when the rate limit is used up](058-check-past-the-rate-limit.md) | 057 | done |
+| 059 | [Fit a narrow terminal](059-fit-a-narrow-terminal.md) | 058 | todo |
 
 ### M4 Plugin: on the desktop and in the marketplace
 
@@ -112,3 +113,4 @@ when.
 | 054 | [No gap beside the bar icon's mark](054-mark-slot-gap.md) | 053 | done |
 | 055 | [Lint and check against v4.6.1](055-lint-against-v4-6-1.md) | 054 | done |
 | 056 | [Release 0.3.13](056-release-0-3-13.md) | 054, 055 | done |
+| 060 | [Release 0.3.14](060-release-0-3-14.md) | 057, 058, 059 | todo |

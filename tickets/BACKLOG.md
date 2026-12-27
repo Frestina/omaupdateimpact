@@ -16,7 +16,8 @@ Paths already ruled out are not here; they are under
   large. Waits until the plugin check is solid on real releases.
 - **The panel shows `--after`.** After an update restarts the shell, the panel
   could say "Your update to v4.6.1 did what was predicted", or what it got wrong.
-  Waits for `--after` (057) to prove itself on a real update from a terminal.
+  `--after` (057) was right on its first real update, 4.6.1 to 4.6.3 on 2026-12-27,
+  but that one predicted no removals and no edits. Waits for a real update that does.
 - **Whether a clash fires.** `--after` doesn't check bindings, as the defaults come
   from the release's files. `hyprctl binds` could show whether a predicted clash
   really fires, and what a computed key turned out to be. That asks the running

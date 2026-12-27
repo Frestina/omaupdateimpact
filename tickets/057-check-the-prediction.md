@@ -101,3 +101,9 @@ says there is no update. So no prediction was kept, and the run before and after
 update waits for the next one. On the real files, the installed `default/hypr` and
 `migrations` match the cached v4.6.1, all 504 files, so the release check would
 pass. `pacman.log` has no removal after the 20:04 update, as the reviewer found.
+
+The next one came on 2026-12-27: the same laptop, from 4.6.1-1 to 4.6.3-1, with the
+prediction made just before. `--after` gave exit 0. The reviewer checked it by hand:
+all 27 migrations are in the state folder, all 1188 packages are still installed,
+`pacman.log` has no removals, and `default/hypr` and `migrations` match the tag. The
+report predicted no removals and no edits, so a real one of those is still to come.

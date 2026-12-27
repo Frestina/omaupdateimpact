@@ -771,6 +771,10 @@ A move is one finding, with what else changed on its two keys: the default it
 replaces, and what now sits on the key it left. If another move accounts for one of
 those keys, that move's line tells it, so two keys that swap are just two moves.
 
+The report fills lines to 88 characters, or to the terminal's width when that is
+narrower, but never under 40. Longer lines are harder to read, so a wider terminal
+changes nothing. Off a terminal, or when its width can't be read, it is 88.
+
 A command or a line to copy is never split across lines. Colour goes to a terminal
 only, and `NO_COLOR` turns it off unless it's empty.
 
