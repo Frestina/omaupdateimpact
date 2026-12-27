@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.16 (2026-12-27)
 
 - A description of yours is shown only when it is sure to be one. In
   `o.bind("SUPER + M", "run it", opts)` the description was left out, and the command

@@ -120,4 +120,4 @@ when.
 | 056 | [Release 0.3.13](056-release-0-3-13.md) | 054, 055 | done |
 | 060 | [Release 0.3.14](060-release-0-3-14.md) | 057, 058, 059 | in progress |
 | 062 | [Release 0.3.15](062-release-0-3-15.md) | 061 | in progress |
-| 064 | [Release 0.3.16](064-release-0-3-16.md) | 063 | todo |
+| 064 | [Release 0.3.16](064-release-0-3-16.md) | 063 | in progress |
