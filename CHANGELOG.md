@@ -15,6 +15,12 @@
 - The rate limit's message says when the limit ends, in local time.
 - A failure to find the newest release says "Couldn't look up the newest release". It
   said "Couldn't download the release" before anything was downloading.
+- The report fits a terminal narrower than 88 characters, such as a tiled window.
+  It filled lines to 88 whatever the width, so the terminal broke them again, in the
+  middle of a word. The headings, the closing lines and what is printed when there is
+  no update are filled now too, and off a terminal those fill to 88.
+- `omaupdateimpact --after`, `omaupdateimpact` with a tag, and `pacman -Qq` are never
+  split across lines, as the lines to copy already weren't.
 
 ## 0.3.13 (2026-12-12)
 

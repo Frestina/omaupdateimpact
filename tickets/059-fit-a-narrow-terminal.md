@@ -60,11 +60,11 @@ break the same way.
 
 ## Done when
 
-- [ ] In a terminal narrower than 88 columns, no word of the report is broken by the
+- [x] In a terminal narrower than 88 columns, no word of the report is broken by the
       terminal, but in a note's title or something longer than the width.
-- [ ] At 88 columns or more, and off a terminal, lines fill to 88.
-- [ ] A command or a line to copy is never split.
+- [x] At 88 columns or more, and off a terminal, lines fill to 88.
+- [x] A command or a line to copy is never split.
 - [ ] "Open report" in the panel gives a report that fits its window.
-- [ ] Each new test fails without its fix.
-- [ ] `tests/run` prints no `ResourceWarning`, and passes.
-- [ ] The changelog says what changed.
+- [x] Each new test fails without its fix.
+- [x] `tests/run` prints no `ResourceWarning`, and passes.
+- [x] The changelog says what changed.

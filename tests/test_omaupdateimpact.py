@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import pty
 import random
 import re
 import shutil
@@ -16,6 +17,7 @@ import socket
 import stat
 import tarfile
 import tempfile
+import termios
 import threading
 import time
 import tracemalloc
@@ -28,6 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError, URLError
+
+from tests import demo
 
 path = Path(__file__).parent.parent / "bin/omaupdateimpact"
 loader = importlib.machinery.SourceFileLoader("impact", str(path))
@@ -3098,10 +3102,85 @@ class Wrapping(unittest.TestCase):
             text = f"{'x' * 70} {line} too"
             self.assertEqual(impact.wrapped(text), f"{'x' * 70}\n{line} too")
 
+    def width(self, out):
+        with contextlib.redirect_stdout(out):
+            return impact.report_width()
+
+    def test_it_fills_to_the_terminal_between_40_and_88(self):
+        # 0 is what a new pseudo-terminal says until it is given a size.
+        for columns, width in ((200, 88), (89, 88), (88, 88), (87, 87), (60, 60), (41, 41), (40, 40), (39, 40), (1, 40), (0, 88)):
+            with self.subTest(columns=columns):
+                self.assertEqual(self.width(Terminal(pseudo_terminal(self, columns))), width)
+
+    def test_it_fills_to_88_when_the_width_cant_be_read(self):
+        with tempfile.TemporaryFile("w") as file:
+            self.assertEqual(self.width(file), 88)
+        self.assertEqual(self.width(Terminal()), 88)
+
+    def test_columns_changes_nothing(self):
+        with mock.patch.dict(os.environ, COLUMNS="50"):
+            self.assertEqual(self.width(Terminal(pseudo_terminal(self, 70))), 70)
+            self.assertEqual(self.width(Terminal(pseudo_terminal(self, 0))), 88)
+            self.assertEqual(self.width(io.StringIO()), 88)
+
+    def test_nothing_to_copy_is_split_at_any_width(self):
+        copied = (
+            'hl.unbind("SUPER + CTRL + SHIFT + DOWN")', "omarchy pkg add fictional-editor", "omaupdateimpact v1.2.3-rc1",
+            "omaupdateimpact --after", "pacman -Qq",
+        )
+        for columns in range(40, 89):
+            with contextlib.redirect_stdout(Terminal(pseudo_terminal(self, columns))):
+                for line in copied:
+                    for before in (columns - len(line), columns - 3):
+                        with self.subTest(columns=columns, line=line, before=before):
+                            self.assertEqual(impact.wrapped(f"{'x' * before} {line} too").count(line), 1)
+
 
 class Terminal(io.StringIO):
+    """A terminal that keeps what is printed. It is as wide as descriptor's, and without one its width can't be read."""
+
+    def __init__(self, descriptor=None):
+        super().__init__()
+        self.descriptor = descriptor
+
     def isatty(self):
         return True
+
+    def fileno(self):
+        return super().fileno() if self.descriptor is None else self.descriptor
+
+
+def pseudo_terminal(case, columns):
+    """The descriptor of a real pseudo-terminal this wide, closed when the test ends."""
+    parent, child = pty.openpty()
+    case.addCleanup(os.close, parent)
+    case.addCleanup(os.close, child)
+    termios.tcsetwinsize(child, (24, columns))
+    return child
+
+
+# What the report names to be typed or pasted, written here too so a test doesn't go by the command's own list.
+TO_COPY = re.compile(r'hl\.unbind\("[^"]*"\)|omarchy pkg add \S+|omaupdateimpact --after|omaupdateimpact v\d\S*|pacman -Qq')
+
+
+# What a line can open with, before its first word.
+OPENING = re.compile(r"\s*(?:- |Fix: |Why: |Evidence: )?")
+
+
+def too_wide(out, columns):
+    """The lines of a report wider than columns, but for a note's title and one thing alone that is never split."""
+    return [
+        line for line in demo.plain(out).splitlines()
+        if len(line) > columns and not line.startswith("    - ")
+        and len(TO_COPY.sub("copied", OPENING.sub("", line, count=1)).split()) > 1
+    ]
+
+
+def split_to_copy(out):
+    """How many things to copy a report holds, and how many of those are split across its lines."""
+    lines = demo.plain(out).splitlines()
+    held = len(TO_COPY.findall(" ".join(" ".join(lines).split())))
+    return held, held - sum(len(TO_COPY.findall(line)) for line in lines)
 
 
 class Breaks(io.BytesIO):
@@ -3166,6 +3245,7 @@ class ProgramCase(unittest.TestCase):
         # Reviewed findings come from the made-up home, not the developer's own config.
         os.environ.pop("XDG_CONFIG_HOME", None)
         self.terminal = False
+        self.descriptor = None
 
     def tree(self, name, bindings):
         root = self.base / name
@@ -3180,7 +3260,7 @@ class ProgramCase(unittest.TestCase):
 
     def run_argv(self, *args):
         argv = ["omaupdateimpact", *args]
-        out, err = (Terminal(), Terminal()) if self.terminal else (io.StringIO(), io.StringIO())
+        out, err = (Terminal(self.descriptor), Terminal()) if self.terminal else (io.StringIO(), io.StringIO())
         with mock.patch("sys.argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = impact.main()
         return code, out.getvalue(), err.getvalue()
@@ -4380,6 +4460,53 @@ class Terminals(ProgramCase):
 
     def test_a_clean_result_is_coloured_too(self):
         self.assertIn("\033[1;32mNothing found that needs attention.\033[0m", self.check()[1])
+
+    def every_section(self, columns):
+        """A report with findings of every level and one reviewed, on a terminal this wide."""
+        self.descriptor = pseudo_terminal(self, columns)
+        (self.home / ".config/hypr").mkdir(parents=True, exist_ok=True)
+        (self.home / ".config/hypr/bindings.lua").write_text('o.bind("SUPER + M", "Mail", "mail")')
+        (self.base / "target/default/hypr/bindings.lua").write_text(
+            'o.bind("SUPER + M", "Minimize the window to the dock", "min")\no.bind("SUPER + N", "Notes", "notes")'
+        )
+        (self.base / "target/migrations/1.sh").write_text("omarchy-pkg-drop fictional-editor\n")
+        (self.base / "target/migrations/2.sh").write_text('omarchy-pkg-drop "${targets[@]}"\nrm -f "$1"\n')
+        packages = {"fictional-editor"}
+        found = json.loads(self.check("--json", packages=packages)[1])["findings"]
+        clash = next(f["id"] for f in found if f["check"] == "bindings" and f["level"] == "attention")
+        reviewed = self.check("--all", "--ack", clash, packages=packages)[1]
+        self.check("--unack", clash, packages=packages)
+        return self.check(packages=packages)[1], self.check("--all", packages=packages)[1], reviewed
+
+    def test_every_line_fits_a_narrow_terminal(self):
+        for columns in (60, 40):
+            for out in self.every_section(columns):
+                with self.subTest(columns=columns, out=out):
+                    for title in ("Needs attention", "Worth knowing", "Limits of this check", "These checks ran in part"):
+                        self.assertIn(title, out)
+                    self.assertEqual(too_wide(out, columns), [])
+            self.assertIn("Reviewed\033[0m.", out)
+
+    def test_nothing_to_copy_is_split_on_a_narrow_terminal(self):
+        for out in self.every_section(40):
+            held, split = split_to_copy(out)
+            self.assertGreaterEqual(held, 2)
+            self.assertEqual(split, 0, out)
+
+    def test_a_notes_title_is_left_to_the_terminal(self):
+        self.descriptor = pseudo_terminal(self, 40)
+        path = ".config/fictional-app/a-folder-of-its-own/fictional.conf"
+        (self.home / path).parent.mkdir(parents=True)
+        (self.home / path).write_text("mine\n")
+        (self.base / "target/migrations/1.sh").write_text(f"sed -i s/a/b/ ~/{path}\n")
+        self.assertIn(f"\n    - migrations/1.sh may edit ~/{path}\n", self.check("--all")[1])
+
+    def test_a_wide_terminal_and_none_fill_to_88(self):
+        wide = self.every_section(200)
+        self.terminal = False
+        self.assertEqual([demo.plain(out) for out in wide], list(self.every_section(200)))
+        self.assertGreater(max(len(line) for line in wide[0].splitlines()), 80)
+        self.assertEqual([line for out in wide for line in too_wide(out, 88)], [])
 
     def test_a_failed_download_ends_the_progress_line(self):
         response = mock.MagicMock()
@@ -5600,7 +5727,9 @@ class FullDisk(ProgramCase):
 class RateLimits(ProgramCase):
     def api_failure(self, error):
         """The API turns the list of tags down, and so does github.com, if it is asked."""
-        return self.download(error, refused(503), args=("--channel", "stable"))
+        # Closed here, as github.com is only asked after a rate limit.
+        with refused(503) as other:
+            return self.download(error, other, args=("--channel", "stable"))
 
     def assert_limited(self, result, advice, step="look up the newest release", problem="used up"):
         code, out, err = result
@@ -5645,9 +5774,9 @@ class RateLimits(ProgramCase):
 
     def test_the_notes_say_when_the_limit_resets_too(self):
         reset = self.at("00:12:10") + 24 * 60
-        with mock.patch.object(impact, "api", side_effect=impact.RateLimited(impact.rate_limit(
-            refused(403, x_ratelimit_remaining="0", x_ratelimit_reset=str(reset)).headers, token_helps=True,
-        ))):
+        with refused(403, x_ratelimit_remaining="0", x_ratelimit_reset=str(reset)) as error:
+            limit = impact.RateLimited(impact.rate_limit(error.headers, token_helps=True))
+        with mock.patch.object(impact, "api", side_effect=limit):
             code, _, err = self.download(io.BytesIO(self.archive()))
         self.assertEqual((code, err), (0, (
             "Couldn't fetch the release notes, so no finding says why: GitHub's rate limit is used up until 00:37. "
@@ -5990,15 +6119,15 @@ class Channels(ProgramCase):
         code, out, err = self.fetch(own_tree=True)
         self.assertEqual((code, err), (0, ""))
         lines = out.splitlines()
-        self.assertEqual(lines[0], "Omarchy 1.2.3-1 is already v1.2.3 (stable channel, not a prerelease). There is no update.")
-        self.assertEqual(lines[1:], ["Newer on the rc channel: v2.0.0-rc2. To check it: omaupdateimpact v2.0.0-rc2"])
+        self.assertEqual(" ".join(lines[:2]), "Omarchy 1.2.3-1 is already v1.2.3 (stable channel, not a prerelease). There is no update.")
+        self.assertEqual(lines[2:], ["Newer on the rc channel: v2.0.0-rc2. To check it: omaupdateimpact v2.0.0-rc2"])
 
     def test_up_to_date_names_a_newer_tag_with_no_release(self):
         self.on_channel("stable", version="1.2.3-1")
         self.listing = tag_refs("v1.2.3", "v1.3.0-rc1", "v1.2.2")
         code, out, err = self.fetch(own_tree=True)
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out.splitlines()[1:], ["Newer on the rc channel: v1.3.0-rc1. To check it: omaupdateimpact v1.3.0-rc1"])
+        self.assertEqual(out.splitlines()[2:], ["Newer on the rc channel: v1.3.0-rc1. To check it: omaupdateimpact v1.3.0-rc1"])
 
     def test_up_to_date_with_a_listing_that_isnt_a_list_says_newer_is_unknown(self):
         self.on_channel("stable", version="1.2.3-1")
@@ -6031,7 +6160,8 @@ class Channels(ProgramCase):
         code, out, err = self.fetch(own_tree=True)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out.splitlines(), [
-            "Omarchy 1.3.0-1 is newer than v1.2.3, the newest on the stable channel. There is no update.",
+            "Omarchy 1.3.0-1 is newer than v1.2.3, the newest on the stable channel. There is no",
+            "update.",
             "Newer on the rc channel: v2.0.0-rc2. To check it: omaupdateimpact v2.0.0-rc2",
         ])
         self.assertEqual(self.urls, ["https://api.github.com/repos/omacom/omarchy/git/matching-refs/tags/v"])
@@ -6043,9 +6173,24 @@ class Channels(ProgramCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(
             out.splitlines(),
-            ["Omarchy 2.0.0-1 is newer than v2.0.0-rc2, the newest on the rc channel. There is no update."],
+            ["Omarchy 2.0.0-1 is newer than v2.0.0-rc2, the newest on the rc channel. There is no", "update."],
         )
         self.assertFalse(any("/archive/" in url for url in self.urls))
+
+    def test_no_update_fits_a_narrow_terminal(self):
+        self.terminal = True
+        limited = partial(refused, 403, x_ratelimit_remaining="0")
+        for columns in (60, 40):
+            self.descriptor = pseudo_terminal(self, columns)
+            # The same version, one past the channel's, and one with no list of what is newer.
+            for version, error in (("1.2.3-1", None), ("1.3.0-1", None), ("1.2.3-1", limited)):
+                with self.subTest(columns=columns, version=version, error=error):
+                    self.on_channel("stable", version=version)
+                    self.listing_error = error
+                    out = self.fetch(*(["v1.2.3"] if error else []), own_tree=True)[1]
+                    self.assertIn("There is no update.", " ".join(out.split()))
+                    self.assertEqual(too_wide(out, columns), [])
+                    self.assertEqual(split_to_copy(out), (0 if error else 1, 0))
 
     def test_installed_newer_than_the_target_is_a_no_update_document(self):
         self.on_channel("stable", version="1.3.0-1")
@@ -6096,7 +6241,7 @@ class Channels(ProgramCase):
         code, out, _ = self.fetch("v1.2.2", own_tree=True)
         self.assertEqual(code, 0)
         self.assertEqual(
-            out.splitlines()[1:],
+            out.splitlines()[2:],
             [
                 "Newer on the rc channel: v2.0.0-rc2. To check it: omaupdateimpact v2.0.0-rc2",
                 "Newer on the stable channel: v1.2.3. To check it: omaupdateimpact v1.2.3",
@@ -6107,7 +6252,7 @@ class Channels(ProgramCase):
         self.on_channel("stable", version="1.2.2-1")
         self.listing = tag_refs("v1.2.3", "v1.2.2")
         out = self.fetch("v1.2.2", own_tree=True)[1]
-        self.assertEqual(out.splitlines()[1:], ["Newer on the stable channel: v1.2.3. To check it: omaupdateimpact v1.2.3"])
+        self.assertEqual(out.splitlines()[2:], ["Newer on the stable channel: v1.2.3. To check it: omaupdateimpact v1.2.3"])
 
     def test_an_unreadable_installed_version_matches_no_release(self):
         for version, tag in (('echo "dev (abc1234)"', "v1.2.3"), ("exit 1", "v1.2.2")):

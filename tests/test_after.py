@@ -16,7 +16,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_omaupdateimpact import impact
+from tests.test_omaupdateimpact import (
+    Terminal,
+    impact,
+    pseudo_terminal,
+    split_to_copy,
+    too_wide,
+)
 
 MADE = datetime.datetime(2026, 1, 10, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
 BINDINGS = 'o.bind("SUPER + B", "Browser", "fictional-browser")\n'
@@ -464,14 +470,16 @@ class Unread(AfterCase):
 
 
 class Report(AfterCase):
-    def text(self, *args):
+    def text(self, *args, columns=None):
+        """The report and the exit code, off a terminal or on one this wide."""
+        out = io.StringIO() if columns is None else Terminal(pseudo_terminal(self, columns))
         self.stub("omarchy-version", "echo 1.3.0-1")
         argv = ["omaupdateimpact", "--after", "--home", str(self.home), *args]
         environment = {"PATH": str(self.stubs), "XDG_CACHE_HOME": str(self.base / "cache"),
                        "OMARCHY_PATH": str(self.updated)}
         with mock.patch.dict(os.environ, environment), mock.patch("sys.argv", argv), \
                 mock.patch.object(impact, "PACMAN_LOG", self.log), \
-                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = impact.main()
         return out.getvalue(), code
 
@@ -497,6 +505,38 @@ class Report(AfterCase):
         self.assertIn("Migrations that ran\n    - 3 pending migrations ran.\n\n", out)
         self.assertNotIn("migrations/1700000001.sh", out)
         self.assertTrue(out.rstrip().endswith("Every prediction held."))
+
+    def test_it_fits_a_narrow_terminal(self):
+        # Wrong about a package that stayed and one that went, and with a file it can't check.
+        with mock.patch.object(impact, "MOST_KEPT_FILES", 4):
+            self.predict()
+        self.update(packages=("fictional-editor", "fictional-lib"))
+        (self.updated / "default/hypr/bindings.lua").write_text("changed\n")
+        for columns in (60, 40):
+            for args in ((), ("--all",)):
+                with self.subTest(columns=columns, args=args):
+                    out, code = self.text(*args, columns=columns)
+                    self.assertEqual(code, 1)
+                    for title in ("What the report got wrong", "What held", "Limits of this check", "These were checked"):
+                        self.assertIn(title, out)
+                    self.assertEqual(too_wide(out, columns), [])
+                    held, split = split_to_copy(out)
+                    self.assertGreaterEqual(held, 2)
+                    self.assertEqual(split, 0, out)
+        self.assertEqual(self.text(columns=200)[0].count("\n"), self.text()[0].count("\n"))
+
+    def test_no_update_with_a_prediction_fits_a_narrow_terminal(self):
+        self.predict()
+        self.update()
+        with mock.patch.object(impact, "channel_tag", return_value=("v1.3.0", ["v1.3.0"])):
+            document, _, _ = self.main("1.3.0-1", tree=self.updated)
+        for columns in range(40, 89):
+            with self.subTest(columns=columns):
+                out = Terminal(pseudo_terminal(self, columns))
+                with contextlib.redirect_stdout(out):
+                    impact.print_no_update(document)
+                self.assertEqual(too_wide(out.getvalue(), columns), [])
+                self.assertEqual(split_to_copy(out.getvalue()), (1, 0))
 
 
 if __name__ == "__main__":

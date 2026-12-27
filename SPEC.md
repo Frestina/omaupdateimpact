@@ -773,10 +773,16 @@ those keys, that move's line tells it, so two keys that swap are just two moves.
 
 The report fills lines to 88 characters, or to the terminal's width when that is
 narrower, but never under 40. Longer lines are harder to read, so a wider terminal
-changes nothing. Off a terminal, or when its width can't be read, it is 88.
+changes nothing. Off a terminal, or when its width can't be read, it is 88. The width
+is the terminal's own, read as the report prints, and not `COLUMNS`, which can be
+stale.
 
-A command or a line to copy is never split across lines. Colour goes to a terminal
-only, and `NO_COLOR` turns it off unless it's empty.
+A command or a line to copy is never split across lines. One longer than the width
+stays whole on a line of its own, and so does any other long word, such as a path.
+The commands are those this tool names with a space in them: `hl.unbind(...)`,
+`omarchy pkg add`, `omaupdateimpact` with a tag or `--after`, and `pacman -Qq`.
+
+Colour goes to a terminal only, and `NO_COLOR` turns it off unless it's empty.
 
 ## JSON
 

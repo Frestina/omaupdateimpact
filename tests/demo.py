@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import termios
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -55,8 +56,8 @@ def stub(folder, name, body):
     path.chmod(0o755)
 
 
-def recorded(command=COMMAND):
-    """What the command prints on a terminal, colours included."""
+def recorded(command=COMMAND, columns=0, **more):
+    """What the command prints on a terminal, colours included. At 0 columns it fills to 88, as when a width can't be read."""
     with tempfile.TemporaryDirectory() as directory:
         base = Path(directory)
         stubs = base / "stubs"
@@ -81,8 +82,10 @@ def recorded(command=COMMAND):
             "HOME": str(FIXTURES / "home"),
             "XDG_CACHE_HOME": str(base / "cache"),
             "OMARCHY_PATH": str(FIXTURES / "releases/v4.0.6"),
+            **more,
         }
         parent, child = pty.openpty()
+        termios.tcsetwinsize(child, (24, columns))
         process = subprocess.Popen(command.split(), env=env, stdin=subprocess.DEVNULL, stdout=child, stderr=child)
         os.close(child)
         output = b""

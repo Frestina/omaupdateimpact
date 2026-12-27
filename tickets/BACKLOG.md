@@ -247,6 +247,10 @@ Paths already ruled out are not here; they are under
   Waits for the plugin (021) to need it.
 - **`TERM=dumb`.** Colour goes to any terminal, so a dumb one gets the codes.
   `NO_COLOR` covers it. Waits for a real report.
+- **Characters two columns wide.** The report counts characters, and a Chinese one or
+  an emoji takes two columns, as a binding's description can hold. A narrow terminal
+  still breaks such a line. Python's `unicodedata` could count them, but `textwrap`
+  doesn't. Waits for a real report.
 - **A check that never ends.** The service starts no new check while one runs, and
   sets no deadline on it. 045 caps reading a release at 2 minutes of CPU, and 047
   gives every request to GitHub a deadline, so what is left is the lock's 15

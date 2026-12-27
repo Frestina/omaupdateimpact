@@ -24,7 +24,9 @@ from tests.test_omaupdateimpact import (
     ProgramCase,
     git_list,
     impact,
+    split_to_copy,
     tag_refs,
+    too_wide,
 )
 
 REPOSITORY = Path(__file__).parent.parent
@@ -150,7 +152,7 @@ class ExitCodes(RealCommand):
         self.stub("omarchy-version", "echo 4.5.0rc2-1")
         result = self.command("v4.5.0-rc2", OMARCHY_PATH=NEW, HOME=HOME)
         self.assert_exit(result, 0)
-        self.assertIn("There is no update.", result.stdout)
+        self.assertIn("There is no update.", flat(result.stdout))
         self.assertIn("Couldn't check for newer releases", result.stdout)
 
     def test_a_clash_exits_1(self):
@@ -1023,6 +1025,26 @@ class Demo(unittest.TestCase):
         recording = demo.OUTPUT.read_text()
         for path in ("/home/", tempfile.gettempdir(), str(COMMAND.parent.parent)):
             self.assertNotIn(path, recording)
+
+
+class NarrowTerminal(unittest.TestCase):
+    """The real command on a real pseudo-terminal, against real releases."""
+
+    def test_the_report_fits(self):
+        for columns in (60, 40):
+            with self.subTest(columns=columns):
+                out = demo.recorded(f"{demo.COMMAND} --all", columns)
+                for title in ("Needs attention", "Worth knowing"):
+                    self.assertIn(title, out)
+                self.assertEqual(too_wide(out, columns), [])
+                held, split = split_to_copy(out)
+                self.assertGreater(held, 3)
+                self.assertEqual(split, 0, out)
+
+    def test_a_wider_terminal_and_columns_change_nothing(self):
+        usual = demo.recorded()
+        self.assertEqual(demo.recorded(columns=200), usual)
+        self.assertEqual(demo.recorded(columns=88, COLUMNS="50"), usual)
 
 
 class DriftWatch(unittest.TestCase):
