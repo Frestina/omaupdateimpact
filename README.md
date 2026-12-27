@@ -368,13 +368,13 @@ It reads your config, so here is what it does with it.
 
 - **It never quotes what your bindings run,** as a command can hold a password. A
   binding is named by its description, or as "your binding without a description",
-  with its line, and a computed key by its line alone. A description left out puts
-  the command in its place, so one is shown only when what follows it is sure to be a
-  command: a string, a function, a table such as `{ launch = "..." }`, a call such as
-  `hl.dsp.exec_cmd("...")` or `o.launch("...")`, or a variable the file sets once,
-  before the binding, to one of those. `hl.bind` names its description, so that one is
-  always shown. A description is shown as you wrote it, so a command that you put in
-  its place, with the description after it, is shown too.
+  with its line, and a computed key by its line alone. A description is shown only in
+  a plain binding, such as `o.bind("SUPER + M", "Mail", "thunderbird")` or
+  `hl.bind("SUPER + M", mail, { description = "Mail" })`. In anything else, what looks
+  like one could be the command. That goes for a whole file that does more with `o` or
+  `hl` than call them, or that uses `require`, `load` or `_G`. A description is shown
+  as you wrote it, so a command that you put in its place, with the description after
+  it, is shown too.
 - **It changes nothing.** The only thing it writes is its cache, the prediction for
   `--after` included. `--ack`, and "Mark
   reviewed" in the panel, add a line to `~/.config/omaupdateimpact/reviewed`.

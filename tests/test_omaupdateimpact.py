@@ -618,6 +618,35 @@ UNDESCRIBED = (
     f'hl.bind("SUPER + M", hl.dsp.exec_cmd("run {SECRET}"))',
     f'o.bind("SUPER + M", "", "run {SECRET}")',
 )
+# What may change o or hl before a binding. 065 is where each comes from.
+CHANGED = (
+    "local x = o x.bind = f", 'rawset(o, "bind", f)', "_G.o.bind = f", '_G["o"] = f', "f(o)", "setmetatable(o, f)", "local t = {o}",
+    'load("o.bind = f")()', "local _ENV = f", "local x = hl",
+    "local o = mine", "o = mine", "local hl = mine", "a, o = 1, f", "local function f(o) end", "local function f(hl) end",
+    "for o in f do end", "function o() end", "local function hl() end", 'o["bind"] = f', 'o["launch"]("x")', "o.bind = f", "o.launch = f",
+    "o.mine = f", "hl.bind = f", "hl.dsp = f", "hl.dsp.exec_cmd = f", "function hl.mine() end", "function hl.dsp.exec_cmd() end",
+    "function o.launch() end", "function o.x.y() end", "function o:mine() end", "o:go()", "o.x.y()", "local x = o.bind", "f(hl.dsp)",
+    "hl.dsp()", "go(function() return o end)", "local x = { o = 1 }", 'require("mine")', 'dofile("x")', 'loadfile("x")()', "loadstring(x)()",
+    "getmetatable(x).y = f", "setfenv(1, f)", "getfenv().x = f", "debug.setlocal(1, 1, f)", "goto on ::on::", 'package.loaded["_G"].o = f',
+)
+_R = f'"run {SECRET}"'
+# Every form that showed a command in 0.3.16.
+LEAKED = (
+    *(f'hl.bind("SUPER + M", f, {options.replace("R", _R)})' for options in (
+        "{ x = { description = R } }", "{ on = function() y({ description = R }) end }", "make({ description = R })",
+        "x or { description = R }", "{ description = R }.y", '{ description = R, description = "Mine" }',
+        '{ description = R, ["description"] = "Mine" }', "{ description = R .. x }", '{ description = R and "Mine" }',
+        "{ description = R == x }", "{ description = R:sub(1, 0) }",
+    )),
+    *(f'{before}\nhl.bind("SUPER + M", f, {{ description = {_R} }})' for before in ("local hl = mine", "function hl.bind() end")),
+    *(f'o.bind("SUPER + M", {_R}, {command})' for command in (
+        "{ launch = x }", "{ launch = f() }", "{ launch = (nil) }", "{ launch = true }", '{ launch = "" }', "{ menu = {} }",
+        '{ launch = "a" and nil }', '{ launch = "a", launch = nil }', '{ launch = "a", ["launch"] = nil }', '""', 'hl.dsp.a("a") .. x',
+        '"a", "b", "c"',
+    )),
+    f'o.bind("SUPER + M", {_R}, "a").x("b")',
+    *(f'{before}\no.bind("SUPER + M", {_R}, "a")' for before in CHANGED[:10]),
+)
 UNREADABLE = (
     f'o.bind("SUPER + M", "Mine", "run {SECRET}"',
     f'o.bind("SUPER + M, "Mine", "run {SECRET}")',
@@ -750,84 +779,141 @@ class YourCommands(unittest.TestCase):
                 self.assertIn('your "Mine" will clash', self.clash(f'o.bind("SUPER + M", "Mine", {table})').title)
 
     # What each command of a call can be for its description to be shown, with what the file has before the call.
-    COMMANDS = (
-        ("", '"x"'), ("", "'x'"), ("", "[[x]]"), ("", '"x " .. y'), ("", 'a.b .. " x " .. f(1, "y")[2] .. (c or "d")'),
-        ("", '{ focus = "x", launch = "x" }'), ("", "function() go(1, 2) end"),
+    # First the ones that are text, which a toggle takes.
+    TEXT = (
+        ("", '"x"'), ("", "'x'"), ("", "[[x]]"), ("", '"x " .. y'), ("", 'y .. " x " .. 1'), ("", '"" .. "x"'),
+        ("", 'os.getenv("HOME") .. "/x"'), ("", 'o.launch("x") .. " y"'),
+        ('local cmd = "x"', "cmd"), ("cmd = 'x'", "cmd"), ("local cmd <const> = [[x]];", "cmd"),
+        ('local cmd = "x " .. y\nlocal z = 1', "cmd"), ('local y = "x"\nlocal cmd = y .. " z"', "cmd"),
+        ('local y = "x"', 'y .. " z"'),
+        # Used elsewhere, but never set.
+        ('local cmd = "x"\nprint(cmd, 1)\ngo(1, cmd)\nlocal z = cmd .. "z"\nt.cmd = 1', "cmd"),
+        ('local cmd = "x" -- cmd = opts\nlocal s = "cmd = opts"', "cmd"),
+        ("function o.mine() end", '"x"'), ("function o.mine(a, b) o.launch(a) end", '"x"'), ("t.o = 1 t.hl = f", '"x"'),
+        ('-- load(o)\nlocal s = "load(o)"', '"x"'), ("a = b", '"x"'), ("f(1);", '"x"'), ("f { 1 }", '"x"'),
+        ("local a = true", '"x"'), ("a = 1", '"x"'), ("if a then b() else c() end", '"x"'), ("os.remove(a)", 'os.getenv("A") .. "x"'),
+    )
+    OTHER = (
+        ("", '{ launch = "x" }'), ("", '{ focus = "x", launch = "x " .. y }'), ("", '{ focus = f(), webapp = "x"; }'),
+        ("", "function() go(1, 2) end"),
         ("", "function(a, b) local c, d = 1, 2 if a then for i, j in b do go() end end end"),
         ("", 'hl.dsp.exec_cmd("x")'), ("", 'hl.dsp.window.move({ x = 1, y = 2 })'), ("", 'o.launch("x")'),
         ("", 'o.launch_webapp_sole("X", "https://x.invalid")'), ("", "o.launch_terminal()"), ("", 'o.notify("x")'),
-        ('local cmd = "x"', "cmd"), ("cmd = 'x'", "cmd"), ("local cmd <const> = [[x]];", "cmd"),
-        ('local cmd = "x " .. y\nlocal z = 1', "cmd"), ('local cmd = { launch = "x" }', "cmd"),
-        ("local cmd = function() local a, b = 1, 2 end", "cmd"), ("local function cmd() go() end", "cmd"),
-        ("function cmd(a) if a then go() end end", "cmd"), ('local cmd = hl.dsp.exec_cmd("x")', "cmd"),
-        ('local cmd = o.launch("x")', "cmd"),
-        # Used elsewhere, but never set.
-        ('local cmd = "x"\nprint(cmd, 1)\nif cmd == "y" then go(cmd .. "z") end\nt.cmd = 1', "cmd"),
-        ('local cmd = "x" -- cmd = opts\nlocal s = "cmd = opts"', "cmd"),
-        ('local cmd = { launch = "x" }\no.bind("F1", "A", cmd)', "cmd"),
-        ("function o.mine() end", 'o.launch("x")'),
+        ('local cmd = { launch = "x" }', "cmd"), ("local cmd = function() local a, b = 1, 2 end", "cmd"),
+        ("local function cmd() go() end", "cmd"), ("function cmd(a) if a then go() end end", "cmd"),
+        ('local cmd = hl.dsp.exec_cmd("x")', "cmd"), ('local cmd = o.launch("x")', "cmd"),
+        ('local cmd = { launch = "x" }\no.bind("F1", "A", cmd)', "cmd"), ("function o.mine() end", 'o.launch("x")'),
     )
     # What may be options, so the description may be the command.
     UNSURE = (
         ("", "opts"), ("", "opts()"), ("", "opts.x"), ("", 'opts["x"]'), ("", "t:opts()"), ("", "(opts)"), ("", "..."), ("", "1"),
         ("", "true"), ("", "nil"), ("", "{}"), ("", "{ locked = true }"), ("", "{ launch = nil, locked = true }"),
+        ("", "{ launch = false }"), ("", '{ "x", launch = "x" }'), ("", '{ [1] = "x", launch = "x" }'), ("", '{ launch = "x", menu = "x" }'),
+        ("", '{ launch = "x" } .. "x"'), ("", '{ launch = "x" }.y'), ("", '{ x = { launch = "x" } }'), ("", "{ focus = 'x' }"),
         ("", '{ on = function() return 1, launch == 2 end }'), ("", '"x" and opts'), ("", 'opts or "x"'), ("", '"x" == y'),
         ("", 'not "x"'), ("", 'a .. b == c'), ("", 'hl.dsp.exec_cmd("x") and opts'), ("", 'o.launch("x").opts'),
         ("", "hl.dsp.exec_cmd"), ("", "o.launch"), ("", 'o.launch_on_start("x")'), ("", "o.region()"), ("", "hl.opts()"),
-        ("", "my.hl.dsp.opts()"), ("", "function() go()"),
+        ("", "my.hl.dsp.opts()"), ("", "function() go()"), ("", "function() go() end .. 'x'"),
+        # Nothing to run, or a join that may be nothing or not text.
+        ("", "''"), ("", "[[]]"), ("", '" "'), ("", '"\\z  "'), ("", '"\\n"'), ("", '"" .. ""'), ("", "a .. b"), ("", '"x" .. f()'), ("", '"x" .. (y or "z")'),
+        ("", '"x" .. t.y'), ("", '"x" .. ...'), ("", '"x" .. 1 + 2'), ("", '"x" .. #y'), ("", '"x" ..'), ("", 'hl.dsp.a("a") .. "x"'),
+        ('local y = hl.dsp.a("a")', '"x" .. y'), ("local y = f()", '"x" .. y'), ("local y", '"x" .. y'), ("os.getenv = f", 'os.getenv("A") .. "x"'),
+        ("f(os)", 'os.getenv("A") .. "x"'), ("local os = f", 'os.getenv("A") .. "x"'), ("function os.getenv() end", 'os.getenv("A") .. "x"'),
         ("local opts = { locked = true }", "opts"), ("opts = { locked = true }", "opts"), ("local opts = make()", "opts"),
-        ("local opts", "opts"), ('local cmd = "x"\nlocal opts = cmd', "opts"), ("local opts = nil", "opts"),
+        ("local opts", "opts"), ('local cmd = "x"\nlocal opts = cmd', "opts"), ("local opts = nil", "opts"), ('local opts = ""', "opts"),
         # Set twice, or where it may not run.
         ('local opts = "x"\nopts = { locked = true }', "opts"), ('local opts = "x"\na, opts = 1, {}', "opts"),
         ('local opts = "x"\nopts, a = {}, 1', "opts"), ('local opts = "x"\nlocal opts <const> = {}', "opts"),
+        ('local opts = "x"\ndo local <const> opts go() end', "opts"),
         ('local opts = "x"\nfunction reset() opts = {} end', "opts"), ('local opts = "x"\nf(function() a, opts = 1, {} end)', "opts"),
         ('if a then opts = "x" end', "opts"), ('function f() opts = "x" end', "opts"), ('do local opts = "x" end', "opts"),
         ('while a do opts = "x" end', "opts"), ('repeat local opts = "x" until a', "opts"), ('f({ opts = "x" })', "opts"),
-        ('f(function() opts = "x" end)', "opts"), ('goto on\nopts = "x"\n::on::', "opts"),
+        ('f(function() opts = "x" end)', "opts"),
         # Another variable of that name.
         ('local opts = "x"\nlocal function f(opts) go() end', "opts"), ('local opts = "x"\nlocal f = function(a, opts) end', "opts"),
         ('local opts = "x"\nfor opts = 1, 2 do go() end', "opts"), ('local opts = "x"\nfor a, opts in b do go() end', "opts"),
         ('local opts = "x"\nlocal function opts() end', "opts"), ('local opts = "x"\nfunction t.f(opts) end', "opts"),
         ('local opts = "x"\nfor--[[ ]]opts = 1, 2 do end', "opts"),
-        ('local opts = "x"\ndo local <const> opts go() end', "opts"),
         # A field of that name, or the name where nothing is read.
         ('t.opts = "x"', "opts"), ('local opts = "x"', "opts.y"), ('local opts = "x"', "t.opts"), ('-- opts = "x"', "opts"),
         ("local s = 'opts = \"x\"'", "opts"), ('--[[\nlocal opts = "x"\n]]', "opts"),
         # A value that goes on, or that something else can change.
         ('local opts = "x"\nand { locked = true }', "opts"), ('local opts = o.launch("x")\n.opts', "opts"),
-        ('local opts = "x", 1', "opts"), ('local a, opts = "x", {}', "opts"),
+        ('local opts = "x", 1', "opts"), ('local a, opts = "x", {}', "opts"), ("local opts = { launch = f() }", "opts"),
         ('local opts = { launch = "x" }\nopts.launch = nil', "opts"), ('local opts = { launch = "x" }\nstrip(opts)', "opts"),
-        ('local opts = { launch = "x" }\nlocal alias = opts', "opts"), ('opts = "x"\n_G["opts"] = {}', "opts"),
-        ('opts = "x"\nrequire("fictional")', "opts"), ('local opts = "x"\ndebug.setlocal(1, 1, {})', "opts"),
-        # A helper that is no longer Omarchy's.
-        ("local o = mine", '"x"'), ("function o.launch() return {} end", 'o.launch("x")'), ("o.launch = opts", 'o.launch("x")'),
-        ("hl.dsp = mine", 'hl.dsp.opts("x")'), ("local function f(hl) end", 'hl.dsp.opts("x")'),
-        ('o["launch"] = opts', 'o.launch("x")'), ("function o.{call}(keys, command, name) end", '"x"'),
+        ('local opts = { launch = "x" }\nlocal alias = opts', "opts"), ('local opts = "x"\nif a then opts:go() end', "opts"),
+        # A file whose brackets or blocks don't match, so what is in what isn't known.
+        ("f(]", '"x"'), ("if a then", '"x"'), ("end", '"x"'),
+        # Lua skips the first line here.
+        ('# a local opts = "x"', "opts"), ('\ufeff# a local opts = "x"', "opts"),
+        # o or hl may not be Omarchy's or Hyprland's.
+        *((before, '"x"') for before in CHANGED),
+        ("function o.{call}(keys, command, name) end", '"x"'), ("o.{call} = f", '"x"'),
     )
     # A rebind turns off the key as it is written, so only another spelling of it clashes.
     CALLS = (("bind", "SUPER", ""), ("rebind", "META", ""), ("bind_toggle", "SUPER", ""), ("bind_hold", "SUPER", ', "Off", "off"'))
 
-    def test_a_description_shows_when_its_command_is_sure_to_be_one(self):
-        for before, command in self.COMMANDS:
+    def unnamed(self, user):
+        """The titles for a binding of yours with a secret, checked to name no description, and to say something."""
+        shown = [finding.title for finding in self.found(user)]
+        self.assertFalse([title for title in shown if 'your "' in title])
+        self.assertTrue([title for title in shown if "without a description" in title or "couldn't be read" in title])
+
+    def test_a_plain_binding_shows_its_description(self):
+        for before, command in (*self.TEXT, *self.OTHER):
             for call, modifier, rest in self.CALLS:
-                for options in ("", ", { locked = true }", ", opts"):
-                    user = f'{before}\no.{call}("{modifier} + M", "Mine", {command}{rest}{options})'
+                if call == "bind_toggle" and (before, command) in self.OTHER:
+                    # "omarchy-toggle-" can only join text.
+                    self.unnamed(f'{before}\no.bind_toggle("SUPER + M", "run {SECRET}", {command})')
+                    continue
+                for options in ("", ", { locked = true, repeating = f() }", ", opts", ", nil"):
+                    user = f'{before}\no.{call}("{modifier} + M", "Mine", {command}{rest}{options})\nlocal z = 1'
                     with self.subTest(user):
                         self.assertIn('your "Mine', titles(self.found(user), "attention")[0])
+        for options in ('{ description = "Mine" }', '{ locked = true, description = "Mine" }', "{ description = 'Mine'; on = f(1, 2) }",
+                        '{ description = "Mine", x = { description = "no" } }'):
+            for command in ("opts", "{}", "opts()", '"x"', "function() return 1, 2 end", 'hl.dsp.exec_cmd("x")'):
+                with self.subTest(options, command=command):
+                    self.assertIn('your "Mine"', self.clash(f'hl.bind("SUPER + M", {command}, {options})').title)
+        for call in ('if a then\n  {}\nend', "local function f()\n  {}\nend", "do {} end", "{};", "{} {}"):
+            with self.subTest(call):
+                user = call.replace("{}", 'o.bind("SUPER + M", "Mine", "x")')
+                self.assertIn('your "Mine', self.clash(user).title)
 
     def test_a_command_never_shows_when_what_follows_it_may_not_be_one(self):
         for before, command in self.UNSURE:
             for call, modifier, rest in self.CALLS:
                 user = f'{before.replace("{call}", call)}\no.{call}("{modifier} + M", "run {SECRET}", {command}{rest})'
                 with self.subTest(user):
-                    shown = [finding.title for finding in self.found(user)]
-                    self.assertFalse([title for title in shown if 'your "' in title])
-                    # It is still compared, or said not to be.
-                    self.assertTrue([title for title in shown if "without a description" in title or "couldn't be read" in title])
+                    self.unnamed(user)
         for release in ("opts", "{ locked = true }", "opts()", ""):
             with self.subTest(release):
                 self.found(f'o.bind_hold("SUPER + M", "run {SECRET}", "Off", "end {SECRET}", {release})')
                 self.found(f'o.bind_hold("SUPER + M", "On", "x", "end {SECRET}", {release})')
+
+    def test_every_form_that_showed_a_command_before_the_closed_rule_is_named_by_its_line(self):
+        for user in LEAKED:
+            with self.subTest(user):
+                self.unnamed(user)
+                self.assertRegex(self.clash("-- mine\n" + user).fix, r"on line \d of ~/.config/hypr/bindings.lua")
+
+    def test_a_call_that_isnt_a_plain_statement_shows_nothing(self):
+        call = f'o.bind("SUPER + M", "run {SECRET}", "a")'
+        for user in (f"local x = {call}", f"return {call}", f"f({call})", f"local t = {{ {call} }}", f"x = y or {call}", f"{call} .. 'x'",
+                     f"{call}:go()", f"{call}\n(f)(1)", f"{call} == 1", f"if {call} then end", f"repeat until {call}", f"{call}, 1",
+                     f"{call} 'x'", f"not {call}", f"x[{call}] = 1", f"local x <const> {call}",
+                     # The rest of the file can't be read, so what it sets isn't known.
+                     f'{call}\nlocal x = "abc', f"{call}\n--[[ abc", f"{call}\nlocal x = [[abc",
+                     # More or other arguments than it takes.
+                     f'o.bind("SUPER + M", "run {SECRET}", "a", "b")', f'o.bind("SUPER + M", "run {SECRET}", "a", f())',
+                     f'o.bind("SUPER + M", "run {SECRET}", "a", {{}}, 1)', f'o.bind("SUPER + M", "run {SECRET}", "a", {{}}.x)',
+                     f'o.bind("SUPER + M", "run {SECRET}", "a", opts, opts)', f'o.bind("SUPER + M", "run {SECRET}", "a", {{}}, nil)',
+                     f'o.bind("SUPER + M", "run {SECRET}", , "a")', f'o.bind("SUPER + M", "run {SECRET}", "a",)', f'o.bind("SUPER + M", "run {SECRET}", "a", true)',
+                     f'o.bind_hold("SUPER + M", "run {SECRET}", "a", "b", "c", {{}}, 1)',
+                     f'hl.bind("SUPER + M", f, {{ description = "run {SECRET}" }}, 1)', f'hl.bind("SUPER + M", {{ description = "run {SECRET}" }})',
+                     f'hl.bind("SUPER + M", f, ({{ description = "run {SECRET}" }}))'):
+            with self.subTest(user):
+                self.unnamed(user)
 
     def test_a_variable_counts_only_from_where_it_is_set(self):
         for user in (
@@ -836,9 +922,10 @@ class YourCommands(unittest.TestCase):
             f'local function f(opts) o.bind("SUPER + M", "run {SECRET}", opts) end',
             f'for _, opts in ipairs(all) do o.bind("SUPER + M", "run {SECRET}", opts) end',
             f'o.bind("SUPER + M", "run {SECRET}", opts, function() opts = "x" end)',
+            f'o.bind("SUPER + M", "run {SECRET}", "x" .. y)\nlocal y = "x"',
         ):
             with self.subTest(user):
-                self.assertIn("without a description", titles(self.found(user), "attention")[0])
+                self.unnamed(user)
         # Set outside, a call inside a block has it too.
         user = 'local cmd = "x"\nif a then\n  o.bind("SUPER + M", "Mine", cmd)\nend'
         self.assertIn('your "Mine"', self.clash(user).title)
@@ -846,16 +933,14 @@ class YourCommands(unittest.TestCase):
     def test_a_comma_in_a_function_isnt_the_calls(self):
         body = f'function() return 1, "run {SECRET}", "x", 2 end'
         self.assertIn('your "On / Off"', self.clash(f'o.bind_hold("SUPER + M", "On", {body}, "Off", "x")').title)
-        # In the defaults it ends the function, as before.
-        [bind] = parse('o.bind("SUPER + M", "Mine", function() local a, b = 1, 2 end)').binds["SUPER + M"]
-        self.assertEqual(bind.command, "function()local a")
         user = f'hl.bind("SUPER + M", function() return 1, {{ description = "run {SECRET}" }} end, {{ description = "Mine" }})'
         self.assertIn('your "Mine"', self.clash(user).title)
 
-    def test_hl_bind_shows_the_description_in_its_options(self):
-        for command in ("opts", "{}", "opts()", '"x"'):
-            with self.subTest(command):
-                self.assertIn('your "Mine"', self.clash(f'hl.bind("SUPER + M", {command}, {{ description = "Mine" }})').title)
+    def test_the_defaults_read_hl_binds_description_from_its_options_alone(self):
+        for options, description in (('{ description = "Mail" }', "Mail"), ('{ x = { description = "Mail" } }', ""), ("opts", "")):
+            with self.subTest(options):
+                [bind] = parse(f'local o = 1\nhl.bind("SUPER + M", f, {options})').binds["SUPER + M"]
+                self.assertEqual(bind.description, description)
 
     def test_a_quote_or_bracket_too_few_or_too_many_never_shows_a_command(self):
         calls = [

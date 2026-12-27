@@ -82,7 +82,7 @@ when.
 | 059 | [Fit a narrow terminal](059-fit-a-narrow-terminal.md) | 058 | done |
 | 061 | [Never quote your commands](061-never-quote-your-commands.md) | 060 | done |
 | 063 | [Show a description only when it is sure to be one](063-only-a-sure-description.md) | 061 | done |
-| 065 | [One closed rule for when a description is shown](065-one-closed-rule-for-descriptions.md) | 063 | todo |
+| 065 | [One closed rule for when a description is shown](065-one-closed-rule-for-descriptions.md) | 063 | done |
 
 ### M4 Plugin: on the desktop and in the marketplace
 

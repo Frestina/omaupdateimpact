@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- A description of yours is shown only in a plain binding. 0.3.16 could still take a
+  command for one: from a table inside `hl.bind`'s options, before a table such as
+  `{ launch = x }` whose value isn't text, or in a file that changes `o` or `hl`. One
+  rule now lists the few forms that are plain, and the rest are "your binding without a
+  description", with their line.
+- So more descriptions are left out. In a `bindings.lua` that uses `require`, `load` or
+  `_G`, or that does more with `o` or `hl` than call them, none is shown.
+- If you marked a clash of such a binding reviewed, it asks for review again, once. The
+  line `--ack` wrote for it can still hold the command. It is in
+  `~/.config/omaupdateimpact/reviewed`, for you to delete.
+
 ## 0.3.16 (2026-12-27)
 
 - A description of yours is shown only when it is sure to be one. In

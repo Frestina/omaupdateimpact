@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.test_omaupdateimpact import (
+    LEAKED,
     SECRET,
     UNDESCRIBED,
     UNREADABLE,
@@ -533,7 +534,7 @@ class NeverYourCommands(AfterCase):
                                     ('local opts = "x" opts = {} ', "opts"), ("local function f(opts) end ", "opts"))
             for helper, modifier in (("bind", "SUPER"), ("rebind", "META"), ("bind_toggle", "SUPER"), ("bind_hold", "SUPER"))
         ]
-        for call in (*UNDESCRIBED, *UNREADABLE, both, options, computed, *variables):
+        for call in (*UNDESCRIBED, *UNREADABLE, both, options, computed, *variables, *LEAKED):
             with self.subTest(call):
                 self.bindings(call + "\n")
                 document, code, err = self.predict()

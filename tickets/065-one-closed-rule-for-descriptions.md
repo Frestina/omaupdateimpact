@@ -76,9 +76,9 @@ the few plain forms below. Everything else is "your binding without a descriptio
 
 ## Done when
 
-- [ ] Each form listed under Tests is named by its line, in every output.
-- [ ] A plain binding of each helper and of `hl.bind` keeps its description.
-- [ ] The defaults of every release read as before.
-- [ ] Each new test fails without its fix.
-- [ ] The README and the changelog say what changed.
-- [ ] `tests/run` passes.
+- [x] Each form listed under Tests is named by its line, in every output.
+- [x] A plain binding of each helper and of `hl.bind` keeps its description.
+- [x] The defaults of every release read as before.
+- [x] Each new test fails without its fix.
+- [x] The README and the changelog say what changed.
+- [x] `tests/run` passes.
